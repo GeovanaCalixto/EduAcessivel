@@ -122,7 +122,7 @@
         const title=field(body.title,'Título',150),content=field(body.content,'Texto',100000);(await storageCheck(user,Buffer.byteLength(content)));(await run('INSERT INTO personal_materials VALUES(?,?,?,?,?)',id(),user.id,title,content,now()));
       } else if (url.pathname === '/api/preferences') {
         const p = body.preferences || {};
-        const clean = { scale: [1, 1.15, 1.3, 1.5].includes(p.scale) ? p.scale : 1, contrast: !!p.contrast, reduced: !!p.reduced, audio: !!p.audio, large: !!p.large, simple: !!p.simple, mascot: ['young','growing','mature','hidden'].includes(p.mascot) ? p.mascot : 'growing', rewards: p.rewards !== false };
+        const clean = { scale: (Number.isFinite(p.scale) && p.scale>=1 && p.scale<=2) ? p.scale : 1, contrast: !!p.contrast, reduced: !!p.reduced, audio: !!p.audio, large: !!p.large, simple: !!p.simple, mascot: ['young','growing','mature','hidden'].includes(p.mascot) ? p.mascot : 'growing', rewards: p.rewards !== false };
         (await run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify(clean), user.id)); (await record(user, 'preferences'));
       } else if(url.pathname==='/api/pdf-upload'){
         (await classAccess(user,body.classId,true));if(body.lessonId){const l=(await lessonAccess(user,body.lessonId,true));if(l.class_id!==body.classId)fail('Selecione uma aula da mesma turma.');}

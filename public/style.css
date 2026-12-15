@@ -41,3 +41,5 @@
 
 
 .edu-table-scroll{overflow-x:auto;max-width:100%}.formatted-response table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:1em}.formatted-response th,.formatted-response td{padding:.75rem;border:1px solid currentColor;text-align:left;vertical-align:top}.formatted-response th{font-weight:700;background:rgba(100,130,120,.12)}
+
+.formatted-response{padding:.3rem 0}.formatted-response h3{background:rgba(74,142,123,.12);padding:.75rem 1rem;border-inline-start:4px solid currentColor;border-radius:.45rem;margin-top:1.5rem}.formatted-response li{padding:.8rem 1rem;margin:.75rem 0;background:rgba(74,142,123,.08);border:1px solid rgba(74,142,123,.3);border-radius:.65rem}.formatted-response li::marker{font-weight:800}.formatted-response .edu-equation{font-size:1.35em;letter-spacing:.04em;padding:1.2rem;margin:1.25rem 0;border:2px solid currentColor;border-radius:.6rem}.formatted-response p{max-width:65ch;margin:.8rem 0 1.3rem}.contrast .formatted-response h3,.contrast .formatted-response li{border:1px solid currentColor;background:transparent}

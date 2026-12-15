@@ -8,13 +8,34 @@ const intent=s=>context.eduControlIntent(s);
 test('Comandos explícitos em português funcionam antes e depois do login',()=>{
  for(const text of ['quero ativar o modo alto contraste','Ative alto contraste','Quero usar modo contraste, por favor'])assert.equal(intent(text).preferences.contrast,true,text);
  assert.equal(intent('quero desativar o modo alto contraste').preferences.contrast,false);
+ assert.equal(intent('ativar modo contraste').preferences.contrast,true);
+ assert.equal(intent('Edu, aumenta a letra').action,'font-up');
+ assert.equal(intent('Edu, aumenta o contraste').preferences.contrast,true);
+ assert.equal(intent('quero ativar o modo de alto contraste').preferences.contrast,true);
+ for(const amount of [10,20,30,40])assert.equal(intent('quero aumentar a fonte em '+amount).fontAmount,amount);
+ assert.equal(intent('ajustar a fonte para 140%').fontOperation,'set');
+ assert.equal(intent('como ativar o modo contraste?'),null);
  for(const [text,mode] of [['quero usar o modo voz','voice'],['quero usar o modo leitura','audio'],['quero usar o formulário normal','form'],['usar cadastro guiado','guided'],['quero usar o modo texto','text']])assert.equal(intent(text).mode,mode,text);
  for(const text of ['Explique divisão','Meu texto menciona alto contraste','Não quero ativar alto contraste','Explique como funciona a voz'])assert.equal(intent(text),null,text);
+});
+test('Nome é dado e enviar é ação no cadastro guiado, inclusive em falas separadas',()=>{
+ let submits=0,stored='';const input={name:'name',type:'text',value:'',dispatchEvent(){}};const form={querySelector:()=>input,reportValidity:()=>!!input.value,requestSubmit(){submits++;}};
+ const c=vm.createContext({data:null,welcomeStage:'access',guided:true,document:{addEventListener(){},querySelector:()=>form},stash:()=>{stored=input.value;},notify(){},Event:class{}});
+ vm.runInContext(fs.readFileSync('public/edu-experience.js','utf8'),c);
+ assert.equal(c.eduGuidedValue('Giovanna'),true);assert.equal(stored,'Giovanna');assert.equal(submits,0);
+ c.eduGuidedValue('enviar');assert.equal(submits,1);assert.equal(stored,'Giovanna');
+ c.eduGuidedValue('Meu nome é Geovana enviar');assert.equal(stored,'Geovana');assert.equal(submits,2);
+ input.type='password';form.querySelector=()=>null;c.eduControlMessage=()=>{};c.eduGuidedValue('enviar');assert.equal(submits,2);
 });
 test('Respostas têm semântica e não executam HTML fornecido pelo modelo',()=>{
  const result=context.formatEduResponse('## Divisão\n\n**Exemplo:**\n\n1. Separe 12 objetos.\n2. Faça 3 grupos.\n\n12 ÷ 3 = 4\n\n<script>alert(1)</script>');
  assert.match(result,/<h3>Divisão<\/h3>/);assert.match(result,/<ol><li>/);assert.match(result,/<strong>Exemplo:/);assert.match(result,/edu-equation/);assert.doesNotMatch(result,/<script>/);assert.match(result,/&lt;script&gt;/);
  assert.doesNotMatch(context.formatEduResponse('**Resultado**\n- Uma parte\n- Outra parte'),/\*\*/);
+});
+test('Painel usa o formatador na resposta exibida, não apenas uma função isolada',()=>{
+ const c=vm.createContext({document:{addEventListener(){}},esc:context.esc,data:{user:{role:'student'},lessons:[]},page:'home',classDraft:null,brand:()=>'',button:()=>'',mascot:()=>'',compactComposer:()=>''});
+ vm.runInContext(fs.readFileSync('public/edu-experience.js','utf8')+'\n'+fs.readFileSync('public/workspace-v2.js','utf8')+'\nworkspaceMessage="## Divisão\\n\\n1. Forme grupos.\\n2. Conte cada grupo.\\n\\n12 ÷ 3 = 4";',c);
+ const html=c.workspaceShell();assert.match(html,/<h3>Divisão<\/h3>/);assert.match(html,/<ol><li>/);assert.match(html,/edu-equation/);assert.doesNotMatch(html,/## Divisão/);
 });
 test('Compositor de comandos permanece disponível no login e cadastro',()=>{
  const source=fs.readFileSync('public/conversation.js','utf8');assert.match(source,/Peça um apoio ao Edu/);assert.doesNotMatch(source,/access-voice-controls/);
