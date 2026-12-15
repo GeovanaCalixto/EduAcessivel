@@ -5,3 +5,9 @@ node_modules/
 .dev.vars*
 .sites-runtime/
 .wrangler/
+
+netlify/generated/
+.netlify/
+*.db
+*.sqlite*
+*.pdf
