@@ -5,6 +5,28 @@ import fs from 'node:fs';
 const context=vm.createContext({document:{addEventListener(){}},esc:s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))});
 vm.runInContext(fs.readFileSync('public/assistant-controls.js','utf8')+'\n'+fs.readFileSync('public/edu-experience.js','utf8'),context);
 const intent=s=>context.eduControlIntent(s);
+test('E-mail ditado preserva caixa explícita, símbolos e fragmentos sem alterar texto comum',()=>{
+ const parse=context.eduEmailDictation;
+ assert.equal(parse('G minúsculo i o arroba gmail ponto com'),'gio@gmail.com');
+ assert.equal(parse('G minúsculo, i, o, arroba gmail ponto com.'),'gio@gmail.com');
+ assert.equal(parse('G maiúsculo i minúsculo O maiúsculo arroba exemplo ponto com'),'GiO@exemplo.com');
+ assert.equal(parse('gê minúsculo underline jota hífen dois arroba exemplo ponto com'),'g_j-2@exemplo.com');
+ assert.equal(parse('G de forma arroba exemplo ponto com'),'g@exemplo.com');
+ let value='';for(const chunk of ['G minúsculo','i','o','arroba','gmail ponto com'])value=parse(chunk,value,true);
+ assert.equal(value,'gio@gmail.com');
+ assert.equal(parse('Meu e-mail é novo arroba exemplo ponto com',value,true),'novo@exemplo.com');
+ assert.equal(parse('Outro.Email+Tag@exemplo.com',value,true),'Outro.Email+Tag@exemplo.com');
+ assert.equal(parse('exemplo ponto com','gio@',true),'gio@exemplo.com');
+});
+test('Soletração por voz chega ao campo de e-mail no cadastro e aguarda enviar',()=>{
+ let submits=0;const input={name:'email',type:'email',value:'',dispatchEvent(){}};
+ const form={querySelector:()=>input,reportValidity:()=>true,requestSubmit(){submits++;}};
+ const c=vm.createContext({data:null,welcomeStage:'access',guided:true,document:{addEventListener(){},querySelector:()=>form},stash(){},notify(){},Event:class{}});
+ vm.runInContext(fs.readFileSync('public/edu-experience.js','utf8'),c);
+ c.eduGuidedValue('G maiúsculo',true);c.eduGuidedValue('i',true);c.eduGuidedValue('arroba',true);c.eduGuidedValue('exemplo ponto com',true);
+ assert.equal(input.value,'Gi@exemplo.com');assert.equal(submits,0);
+ c.eduGuidedValue('enviar',true);assert.equal(submits,1);assert.equal(input.value,'Gi@exemplo.com');
+});
 test('Envio do chat aplica a preferência antes de qualquer resposta da IA',async()=>{
  for(const role of [null,'student','teacher']){
   let listener,called=0,applied=0,prevented=false,stopped=false;
