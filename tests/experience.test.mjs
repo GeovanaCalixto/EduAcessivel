@@ -5,12 +5,23 @@ import fs from 'node:fs';
 const context=vm.createContext({document:{addEventListener(){}},esc:s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))});
 vm.runInContext(fs.readFileSync('public/assistant-controls.js','utf8')+'\n'+fs.readFileSync('public/edu-experience.js','utf8'),context);
 const intent=s=>context.eduControlIntent(s);
+test('Envio do chat aplica a preferência antes de qualquer resposta da IA',async()=>{
+ for(const role of [null,'student','teacher']){
+  let listener,called=0,applied=0,prevented=false,stopped=false;
+  const c=vm.createContext({data:role?{user:{role}}:null,prefs:{scale:1,contrast:false},workspaceSources:[],document:{addEventListener:(type,fn,capture)=>{if(type==='submit'&&capture)listener=fn;},querySelector:()=>null},FormData:class{get(){return 'ative o modo de alto contraste';}},stash(){},applyPrefs(){applied++;},render(){},notify(){},api:async(route,body)=>{called++;assert.equal(route,'preferences');return {user:{role,prefs:body.preferences}};},accept:result=>{c.data=result;c.prefs=result.user.prefs;applied++;}});
+  vm.runInContext(fs.readFileSync('public/assistant-controls.js','utf8')+'\n'+fs.readFileSync('public/edu-experience.js','utf8'),c);
+  listener({target:{id:role?'workspace-chat-form':'entry-chat-form'},preventDefault(){prevented=true;},stopImmediatePropagation(){stopped=true;}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(c.prefs.contrast,true,role||'login');assert.equal(prevented,true);assert.equal(stopped,true);assert.equal(applied,1);assert.equal(called,role?1:0);
+ }
+});
 test('Comandos explícitos em português funcionam antes e depois do login',()=>{
  for(const text of ['quero ativar o modo alto contraste','Ative alto contraste','Quero usar modo contraste, por favor'])assert.equal(intent(text).preferences.contrast,true,text);
  assert.equal(intent('quero desativar o modo alto contraste').preferences.contrast,false);
  assert.equal(intent('ativar modo contraste').preferences.contrast,true);
  assert.equal(intent('Edu, aumenta a letra').action,'font-up');
  assert.equal(intent('Edu, aumenta o contraste').preferences.contrast,true);
+ for(const text of ['Ative o alto contraste.','quero o alto contraste','Adicione o alto contraste.','Adicione alto contraste','aumente o alto contraste','ative o modo de alto contraste','ative o auto contraste','pode ativar o alto contraste?','Edu, ative o alto-contraste'])assert.equal(intent(text).preferences.contrast,true,text);
  assert.equal(intent('quero ativar o modo de alto contraste').preferences.contrast,true);
  for(const amount of [10,20,30,40])assert.equal(intent('quero aumentar a fonte em '+amount).fontAmount,amount);
  assert.equal(intent('ajustar a fonte para 140%').fontOperation,'set');

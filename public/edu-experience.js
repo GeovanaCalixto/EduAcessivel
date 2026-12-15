@@ -3,7 +3,8 @@ function eduControlIntent(text){
  let n=String(text).toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/[.!?]+$/,'').replace(/,? por favor$/,'').trim();
  n=n.replace(/^(?:oi[, ]+|edu[, ]+|por favor[, ]+)+/,'').replace(/\s+/g,' ').replace(/^quero que voce /,'');
  if(/^(?:como|o que|por que|porque|explique|qual|quando|nao|não)\b/.test(n))return null;
- n=n.replace(/^aumenta\b/,'aumentar').replace(/^diminui\b/,'diminuir').replace(/^ativa\b/,'ativar').replace(/^desativa\b/,'desativar');
+ n=n.replace(/\balto[- ]contraste\b/g,'alto contraste').replace(/\bauto contraste\b/g,'alto contraste').replace(/^(?:voce pode|pode|poderia) /,'').replace(/^(?:quero )?(?:adicione|adiciona|adicionar|acrescente|acrescentar|habilite|habilitar)\b/,'ativar').replace(/^(?:aumenta|aumente)\b/,'aumentar').replace(/^(?:diminui|diminua)\b/,'diminuir').replace(/^(?:ativa|ative)\b/,'ativar').replace(/^(?:desativa|desative)\b/,'desativar');
+ if(/^(?:quero )?(?:aumentar|aumente|ativar|ative|ligar|ligue|melhorar|melhore)(?: o)?(?: modo)?(?: de)? (?:alto contraste|contraste alto)$/.test(n))return {preferences:{contrast:true},message:'Alto contraste ativado.'};
  if(/^(?:(?:quero )?(?:aumentar|aumente|melhorar|melhore) (?:o )?contraste)$/.test(n))return {preferences:{contrast:true},message:'Alto contraste ativado.'};
  if(/^(?:(?:quero )?(?:aumentar|aumente) (?:a |o )?(?:fonte|letra|texto))$/.test(n))return {action:'font-up'};
  if(/^(?:(?:quero )?(?:diminuir|diminua|reduzir|reduza) (?:a |o )?(?:fonte|letra|texto))$/.test(n))return {action:'font-down'};
