@@ -25,3 +25,17 @@
 /* Edu por fase e expressão: quadros estáticos, sem animação obrigatória */
 .edu-figure{display:block;width:250px;height:274px;background-image:url('/edu-sprites.png');background-repeat:no-repeat;background-size:400% 400%;background-position:66.666667% 0;mix-blend-mode:multiply;position:relative;z-index:1;flex-shrink:0}.edu-figure.stage-child{background-position-x:0%}.edu-figure.stage-teen{background-position-x:33.333333%}.edu-figure.stage-young{background-position-x:66.666667%}.edu-figure.stage-adult{background-position-x:100%}.edu-figure[data-mood=welcome]{background-position-y:0%}.edu-figure[data-mood=listening]{background-position-y:33.333333%}.edu-figure[data-mood=thinking]{background-position-y:66.666667%}.edu-figure[data-mood=celebrate]{background-position-y:100%}.conversation-access .edu-figure{width:145px;height:159px}.has-resource .edu-figure{width:100px;height:109px}.brandmark.edu-symbol{position:relative;background:transparent;border:0;border-radius:0;overflow:hidden;width:38px;height:38px}.brand .edu-symbol img{position:absolute;left:-10px;top:0;width:58px;height:38px;max-width:none;object-fit:contain;filter:contrast(1.2)}.contrast .edu-figure{mix-blend-mode:normal;background-color:#fff;border-radius:16px}.contrast .brandmark.edu-symbol{background:#fff;border-radius:6px}.large .composer-utility,.large .compact-composer .composer-send{width:56px;height:56px}.conversation-utilities:empty{display:none}@media(max-width:760px){.conversation-character>.edu-figure{width:210px;height:230px}.conversation-access .conversation-character>.edu-figure{width:125px;height:137px}.has-resource .conversation-character>.edu-figure{width:90px;height:98px}}
 .edu-response{font-size:1rem;font-weight:400;line-height:1.75;color:var(--ink);margin:0}.conversation-header{flex-wrap:wrap}.conversation-header>.row{flex-wrap:wrap}
+
+/* Conversa legível e controles multimodais */
+.formatted-response{white-space:normal;line-height:1.75;text-align:left;overflow-wrap:anywhere}
+.formatted-response p{margin:.65rem 0 1rem}.formatted-response h3{font-size:1.1em;margin:1.4rem 0 .6rem;line-height:1.45}
+.formatted-response h3:first-child,.formatted-response p:first-child{margin-top:0}
+.formatted-response ul,.formatted-response ol{padding-inline-start:1.6rem;margin:.8rem 0 1.2rem}
+.formatted-response li{padding-inline-start:.25rem;margin:.6rem 0}.formatted-response strong{font-weight:750}
+.formatted-response code{font-family:ui-monospace,monospace;background:rgba(100,130,120,.12);padding:.12rem .35rem;border-radius:.3rem}
+.formatted-response pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:1rem;border:1px solid currentColor;border-radius:.6rem}
+.formatted-response .edu-equation{font-size:1.2em;font-weight:700;padding:.8rem 1rem;border-inline-start:4px solid currentColor;background:rgba(100,130,120,.1)}
+.compact-composer .composer-utility{display:inline-flex;align-items:center;justify-content:center;gap:.3rem;min-width:44px;min-height:44px;width:auto;padding:.4rem .6rem}
+.utility-label{font-size:.875rem}.entry-command-status{padding:.75rem;border-inline-start:3px solid currentColor;line-height:1.6}
+@media(max-width:520px){.compact-composer{flex-wrap:wrap}.compact-composer input{flex:1 0 100%;width:100%}.compact-composer .composer-send{margin-inline-start:auto}}
+
