@@ -13,11 +13,12 @@ function eduControlIntent(text){
  if(/^(?:movimento reduzido|movimentos reduzidos|menos animacoes)$/.test(n))return {preferences:{reduced:!off},message:off?'Preferência de movimento reduzido desativada.':'Movimento reduzido ativado.'};
  const old=assistantControlIntent(text);return old&&old.action!=='logout'&&!old.studyProfile?old:null;
 }
-function eduInline(text){return esc(text).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/__([^_]+)__/g,'<strong>$1</strong>').replace(/\*([^*\n]+)\*/g,'<em>$1</em>');}
+function eduInline(text){return esc(text).replace(/&lt;br\s*\/?&gt;/gi,'<br>').replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/__([^_]+)__/g,'<strong>$1</strong>').replace(/\*([^*\n]+)\*/g,'<em>$1</em>');}
 function formatEduResponse(text){
  const lines=String(text).replace(/\r/g,'').split('\n');let html='',list='',paragraph=[],code=null;
  const flush=()=>{if(paragraph.length){const t=paragraph.join(' ');html+=`<p${/^[\d\s()+−+*/÷×.,=-]+$/.test(t)&&/[=÷×]/.test(t)?' class="edu-equation"':''}>${eduInline(t)}</p>`;paragraph=[];}if(list){html+=`</${list}>`;list='';}};
- for(const line of lines){const t=line.trim();if(t.startsWith('```')){flush();if(code===null)code=[];else{html+='<pre><code>'+esc(code.join('\n'))+'</code></pre>';code=null;}continue;}if(code!==null){code.push(line);continue;}
+ for(let i=0;i<lines.length;i++){const line=lines[i],t=line.trim();if(t.startsWith('```')){flush();if(code===null)code=[];else{html+='<pre><code>'+esc(code.join('\n'))+'</code></pre>';code=null;}continue;}if(code!==null){code.push(line);continue;}
+ if(t.includes('|')&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])){flush();const cells=row=>row.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(c=>c.trim());const headers=cells(t);html+='<div class="edu-table-scroll"><table><thead><tr>'+headers.map(c=>'<th scope="col">'+eduInline(c)+'</th>').join('')+'</tr></thead><tbody>';i++;while(i+1<lines.length&&lines[i+1].includes('|')&&lines[i+1].trim()){const values=cells(lines[++i]);html+='<tr>'+headers.map((_,j)=>'<td>'+eduInline(values[j]||'')+'</td>').join('')+'</tr>';}html+='</tbody></table></div>';continue;}
  if(!t||/^[-*_]{3,}$/.test(t)){flush();continue;}
  const heading=/^#{1,6}\s+(.+)$/.exec(t);if(heading){flush();html+='<h3>'+eduInline(heading[1])+'</h3>';continue;}
  const item=/^(?:([-*+])\s+|\d+[.)]\s+)(.+)$/.exec(t);if(item){const tag=item[1]?'ul':'ol';if(paragraph.length||list&&list!==tag)flush();if(!list){html+=`<${tag}>`;list=tag;}html+='<li>'+eduInline(item[2])+'</li>';continue;}

@@ -39,3 +39,5 @@
 .utility-label{font-size:.875rem}.entry-command-status{padding:.75rem;border-inline-start:3px solid currentColor;line-height:1.6}
 @media(max-width:520px){.compact-composer{flex-wrap:wrap}.compact-composer input{flex:1 0 100%;width:100%}.compact-composer .composer-send{margin-inline-start:auto}}
 
+
+.edu-table-scroll{overflow-x:auto;max-width:100%}.formatted-response table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:1em}.formatted-response th,.formatted-response td{padding:.75rem;border:1px solid currentColor;text-align:left;vertical-align:top}.formatted-response th{font-weight:700;background:rgba(100,130,120,.12)}
