@@ -5,6 +5,19 @@ import fs from 'node:fs';
 const context=vm.createContext({document:{addEventListener(){}},esc:s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))});
 vm.runInContext(fs.readFileSync('public/assistant-controls.js','utf8')+'\n'+fs.readFileSync('public/edu-experience.js','utf8'),context);
 const intent=s=>context.eduControlIntent(s);
+test('Ditado ignora resultados provisórios, repetidos e sessões encerradas sem perder letras repetidas intencionais',()=>{
+ let recognition,writes=0;
+ const field={type:'email',value:'',dispatchEvent(){writes++;},focus(){}};
+ const c=vm.createContext({document:{addEventListener(){},getElementById:()=>field,querySelectorAll:()=>[]},window:{SpeechRecognition:class{constructor(){recognition=this;}start(){}stop(){}}},stopNaturalVoice(){},notify(){},Event:class{},eduEmailDictation:context.eduEmailDictation});
+ vm.runInContext(fs.readFileSync('public/dictation.js','utf8')+'\nannounceDictation=()=>{};',c);
+ c.startDirectDictation('email');
+ const result=(text,isFinal=true)=>Object.assign([{transcript:text}],{isFinal});
+ recognition.onresult({resultIndex:0,results:[result('G minúsculo',false)]});assert.equal(field.value,'');
+ recognition.onresult({resultIndex:0,results:[result('G minúsculo')]});assert.equal(field.value,'g');
+ recognition.onresult({resultIndex:0,results:[result('G minúsculo')]});assert.equal(field.value,'g');assert.equal(writes,1);
+ recognition.onresult({resultIndex:0,results:[result('G minúsculo'),result('g minúsculo'),result('i')]});assert.equal(field.value,'ggi');assert.equal(writes,3);
+ c.endDictation();recognition.onresult({resultIndex:3,results:[result('g'),result('g'),result('i'),result('o')]});assert.equal(field.value,'ggi');
+});
 test('E-mail ditado preserva caixa explícita, símbolos e fragmentos sem alterar texto comum',()=>{
  const parse=context.eduEmailDictation;
  assert.equal(parse('G minúsculo i o arroba gmail ponto com'),'gio@gmail.com');
