@@ -37,6 +37,15 @@ test('Materiais pedem a turma correta, guardam o texto e salvam apenas após con
  const {c,calls,task}=context();c.beginEduTask('text','adicione o texto "Revisão" para turma 6A: Conteúdo da revisão');assert.equal(task().classId,'a');assert.equal(task().content,'Conteúdo da revisão');assert.equal(calls.length,0);await c.saveEduTask();assert.equal(calls[0].route,'materials');assert.equal(calls[0].body.classId,'a');assert.equal(calls[0].body.content,'Conteúdo da revisão');
  c.beginEduTask('pdf','adicione PDF para turma desconhecida');assert.equal(c.eduTaskStage(),'class');assert.equal(task().file,null);assert.match(c.eduTaskActions(),/type="file"/);
 });
+test('Nomes que já começam com Turma ou Aula não exigem repetir a palavra; aula desconhecida pede escolha',()=>{
+ const {c,task}=context();c.data.classes=[{id:'a',title:'Turma de verificação',subject:'Português'}];c.data.lessons=[{id:'l',class_id:'a',title:'Aula de verificação'}];
+ assert.equal(c.eduMatchClass('mude o horário da Turma de verificação para 20h').length,1);
+ c.beginEduTask('pdf','adicione PDF da Aula de verificação para a Turma de verificação');assert.equal(task().classId,'a');assert.equal(task().lessonId,'l');assert.equal(c.eduTaskStage(),'file');
+ c.cancelEduTask();c.beginEduTask('pdf','adicione PDF da aula desconhecida para a Turma de verificação');assert.equal(c.eduTaskStage(),'lesson');c.handleEduTaskMessage('1');assert.equal(task().lessonId,'l');assert.equal(c.eduTaskStage(),'file');
+});
+test('Título e conteúdo de uma aula podem começar com Como, sem serem confundidos com comando',async()=>{
+ const {c,calls,task}=context();c.beginEduTask('lesson','criar aula para turma 6A');c.handleEduTaskMessage('Como resolver divisão');c.handleEduTaskMessage('Como dividir 12 objetos em 3 grupos? Forme os grupos.');assert.equal(task().title,'Como resolver divisão');assert.equal(c.eduTaskStage(),'review');await c.saveEduTask();assert.equal(calls[0].route,'lessons');assert.match(calls[0].body.content,/12 objetos/);
+});
 test('Consultas usam dados da conta e mudança ambígua pede escolha; aluno não altera horário',async()=>{
  const {c,calls,task,notes}=context();assert.equal(c.eduAccountQuery('Edu, qual é o nome da minha turma?'),true);assert.equal(c.eduAccountQuery('quantas turmas tenho cadastradas?'),true);await c.answerEduAccountQuery();assert.match(c.workspaceMessage,/2 turma/);assert.match(c.workspaceMessage,/6A/);
  c.data.schedule=[{id:'one',class_id:'a',class_title:'6A',title:'Português',starts_at:'2026-12-18T22:00:00Z',ends_at:'2026-12-18T23:00:00Z'},{id:'two',class_id:'a',class_title:'6A',title:'Português',starts_at:'2026-12-19T22:00:00Z',ends_at:'2026-12-19T23:00:00Z'}];
