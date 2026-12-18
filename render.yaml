@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: eduacessivel
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm ci --ignore-scripts && npm run build:server
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: 22.17.1
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_CA_CERT
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: EDU_AI_MODEL
+        value: openai/gpt-oss-20b

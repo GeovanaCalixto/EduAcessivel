@@ -11,3 +11,6 @@ netlify/generated/
 *.db
 *.sqlite*
 *.pdf
+
+.migration-private/
+.qa-*.json
