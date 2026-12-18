@@ -86,7 +86,9 @@ function runEduNavigation(){
  const live=document.querySelector('#announcer');if(live)live.textContent='Você voltou à conversa com o Edu.';
 }
 function receiveEduSpeech(text,target){
- if(target==='workspace-chat'&&typeof handleEduLiveAccess==='function'&&handleEduLiveAccess(text))return true;
+ if(target==='help-body'&&typeof receiveEduHelpSpeech==='function')return receiveEduHelpSpeech(text);
+ if(target==='help-response-body'&&typeof receiveEduTeacherReplySpeech==='function')return receiveEduTeacherReplySpeech(text);
+ if(target==='workspace-chat'&&typeof handleEduLiveAccess==='function'&&handleEduLiveAccess(text,{speech:true}))return true;
  const control=eduControlIntent(text);if(control){runEduControl(control).catch(e=>notify(e.message));return true;}
  if(eduNavigationIntent(text)){runEduNavigation();return true;}
  if(target==='entry-chat'&&eduGuidedValue(text,true))return true;

@@ -8,6 +8,8 @@ function eduPlainSpeech(value){return String(value||'').replace(/```[\s\S]*?```/
 function eduCallName(){try{return localStorage.getItem('edu-call-name-'+data.user.id)||data.user.name.split(/\s+/)[0];}catch{return data?.user?.name?.split(/\s+/)[0]||'';}}
 function eduHelpIntent(text){
  const raw=String(text).trim().replace(/^(?:edu[,\s]+|por favor[,\s]+)+/i,'');
+ const direct=/^(?:(?:voc[eê] )?(?:pode|poderia)|quero)?\s*(?:mandar|mande|enviar|envie|encaminhar|encaminhe)\s+(?:ao|pro|para o|à|para a)\s+professor(?:a)?\s*[:,.?]*\s*(?:perguntando(?: se)?|a seguinte pergunta[: ]*|a pergunta[: ]*)?\s*([\s\S]*)$/i.exec(raw);
+ if(direct)return {body:direct[1].replace(/[,\s]+(?:e )?(?:enviar|envie)[.!?]*$/i,'').trim().slice(0,2000)};
  const match=/^(?:(?:voce|você)\s+)?(?:(?:pode|poderia|quero|gostaria de|preciso)\s+)?(?:mandar|mande|enviar|envie|encaminhar|encaminhe|pedir|pedir ajuda|solicitar)\s+(?:(?:uma?|minha|esta|essa)\s+)?(?:d[uú]vida|pergunta|ajuda)(?:\s+(?:ao|pro|para o|à|para a)\s+professor(?:a)?)?(?:\s+por favor)?\s*[:?.!,;-]*\s*([\s\S]*)$/i.exec(raw);
  if(!match)return null;
  return {body:match[1].replace(/[,\s]+(?:e )?(?:enviar|envie)[.!?]*$/i,'').trim().slice(0,2000)};
@@ -19,6 +21,17 @@ function openEduHelp(body='',lessonId=''){
  eduHelpDraft={uid:data.user.id,lessonId:lesson.id};
  formModal('Sua dúvida para o professor','help',`<input type="hidden" name="lessonId" value="${esc(lesson.id)}">`+textarea('Sua dúvida','body','id="help-body" maxlength="2000" placeholder="Escreva ou dite sua dúvida."')+button('Ditar dúvida','dictate','data-target="help-body"','ghost')+'<p>Você pode ditar sua dúvida e dizer “enviar”. Só confirmaremos o envio depois de o professor poder recebê-la.</p>','Enviar dúvida');
  const field=document.getElementById('help-body');if(field){field.value=body;field.focus();}
+ if(typeof activeDictation!=='undefined'&&activeDictation)activeDictation.target='help-body';
+}
+function receiveEduHelpSpeech(text){
+ const draft=eduHelpDraft;if(!draft||data?.user.role!=='student'||data.user.id!==draft.uid)return false;
+ const field=document.getElementById('help-body');if(!field)return false;
+ const n=eduCommandText(text),action=/^(?:enviar|envie|pode enviar|enviar (?:a )?(?:duvida|pergunta)|enviar (?:pro|para o|ao) professor)$/.test(n);
+ if(/^(?:cancelar|cancele|cancelar pergunta|cancelar duvida)$/.test(n)){eduHelpDraft=null;endDictation();closeModal();notify('Pedido cancelado. Nada foi enviado.');return true;}
+ if(action){sendEduHelp(draft.lessonId,field.value.trim());return true;}
+ const request=eduHelpIntent(text);if(request){if(request.body)field.value=request.body;sendEduHelp(draft.lessonId,field.value.trim());return true;}
+ const suffix=/[,\s]+(?:e )?(?:enviar|envie|pode enviar)[.!?]*$/i,send=suffix.test(text),correction=/^(?:corrigir|corrija|alterar|altere|mudar|mude)(?: a| minha)? (?:duvida|dúvida|pergunta)(?: para)?[: ,]+/i;
+ const replacing=correction.test(text),content=String(text).replace(correction,'').replace(suffix,'').trim();field.value=(replacing?content:[field.value.trim(),content].filter(Boolean).join(' ')).slice(0,2000);field.dispatchEvent(new Event('input',{bubbles:true}));if(send)sendEduHelp(draft.lessonId,field.value.trim());else notify('Pergunta ditada. Você pode corrigir ou dizer “enviar”.');return true;
 }
 async function sendEduHelp(lessonId,body){
  if(eduHelpSending)return;eduHelpSending=true;const uid=data.user.id;
@@ -57,7 +70,9 @@ function queueEduLiveAudio(feed){
  if(a.queue.length>12){a.queue=a.queue.slice(-12);notify('A fala está mais rápida que a leitura. Os trechos anteriores continuam na transcrição.');}
  const drain=()=>{if(eduLiveAudio!==a||a.busy||!a.queue.length||workspaceBusy||window.speechSynthesis?.speaking)return;a.busy=true;speakNatural(a.queue.shift(),{interrupt:false,onEnd:()=>{a.busy=false;drain();}});};drain();
 }
-function handleEduLiveAccess(text){
+function handleEduLiveAccess(text,{speech=false}={}){
+ if(typeof handleEduTeacherReply==='function'&&handleEduTeacherReply(text,{speech}))return true;
+ if(eduHelpDraft&&data?.user.id===eduHelpDraft.uid&&document.getElementById('help-body')&&/^(?:enviar|envie|pode enviar)[.!?]*$/i.test(text.trim()))return receiveEduHelpSpeech(text);
  if(!data)return false;const n=eduCommandText(text).replace(/[.!?]+$/,'').trim();
  const name=/^(?:edu[,\s]+)?(?:pode me chamar de|me chame de|quero ser chamad[oa] de)\s+(.{1,40})[.!?]*$/i.exec(text.trim());
  if(name){const chosen=name[1].replace(/[.!?]+$/,'').trim();try{localStorage.setItem('edu-call-name-'+data.user.id,chosen);}catch{}workspaceMessage=`Combinado, ${chosen}! Vou usar esse nome neste dispositivo.`;render();return true;}
