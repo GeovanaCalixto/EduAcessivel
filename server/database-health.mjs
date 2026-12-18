@@ -1,0 +1,3 @@
+const known=new Set(['28P01','3D000','42501','42P01','SELF_SIGNED_CERT_IN_CHAIN','DEPTH_ZERO_SELF_SIGNED_CERT','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ENOTFOUND','ECONNREFUSED','ETIMEDOUT','ENETUNREACH']);
+export function databaseFailureCode(error){return known.has(error?.code)?error.code:'DATABASE_CONNECTION_FAILED';}
+export function databaseHealth(pool,report=console.error){let previous='';return async()=>{try{await pool.query({text:'SELECT 1 FROM users LIMIT 1',query_timeout:4000});if(previous)report('DATABASE_CONNECTION_RESTORED');previous='';return true;}catch(error){const code=databaseFailureCode(error);if(code!==previous){previous=code;report('DATABASE_HEALTH '+code);}return false;}};}

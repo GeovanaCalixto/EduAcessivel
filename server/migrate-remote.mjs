@@ -1,0 +1,17 @@
+import crypto from 'node:crypto';import {migrationTables,readSnapshot,canonical,copySnapshot,encryptedBackup} from '../scripts/migrate-netlify-supabase.mjs';
+const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
+const snapshotHash=tables=>hash(JSON.stringify(canonical(tables)));
+export async function migrateRemote({sourcePool,targetPool,sourceStore,destinationBucket,backupBucket,backupKey,siteId,report=console.log}){
+ if(backupKey.length!==32)throw Error('MIGRATION_BACKUP_KEY_INVALID');
+ let src,dst,stage='CHECK_DESTINATION';
+ try{
+  const done=await targetPool.query('SELECT source_hash FROM edu.migration_imports WHERE source_site_id=$1',[siteId]);if(done.rows.length)return {alreadyCompleted:true};
+  src=await sourcePool.connect();await src.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');stage='READ_SOURCE';const tables=await readSnapshot(src),originalHash=snapshotHash(tables),stamp=new Date().toISOString().replace(/[:.]/g,'-'),prefix='netlify-'+siteId+'/'+stamp;
+  stage='BACKUP_DATABASE';await backupBucket.put(prefix+'/tables.aes',encryptedBackup({version:1,tables},backupKey));
+  dst=await targetPool.connect();await dst.query('BEGIN');await dst.query("SELECT pg_advisory_xact_lock(hashtext('edu-data-migration'))");stage='COPY_DATABASE';await copySnapshot(dst,tables);
+  const files=[...tables.documents,...tables.personal_documents],manifest=[];
+  for(const file of files){stage='READ_SOURCE_PDF';if(!String(file.content).startsWith('pdf/'))throw Error('FILE_REFERENCE_INVALID');const raw=await sourceStore.get(file.content,{type:'arrayBuffer'});if(!raw)throw Error('SOURCE_PDF_MISSING');const bytes=Buffer.from(raw);if(bytes.length!==Number(file.bytes))throw Error('PDF_SIZE_MISMATCH');const digest=hash(bytes);stage='BACKUP_PDF';await backupBucket.put(prefix+'/'+file.content+'.aes',encryptedBackup({key:file.content,sha256:digest,base64:bytes.toString('base64')},backupKey));stage='COPY_PDF';const existing=await destinationBucket.get(file.content);if(existing){if(hash(Buffer.from(await existing.arrayBuffer()))!==digest)throw Error('DESTINATION_PDF_DIFFERENT');}else await destinationBucket.put(file.content,bytes);const copied=await destinationBucket.get(file.content);if(!copied||hash(Buffer.from(await copied.arrayBuffer()))!==digest)throw Error('PDF_VERIFICATION_FAILED');manifest.push({key:file.content,sha256:digest,bytes:bytes.length});}
+  stage='VERIFY_DATABASE';if(snapshotHash(await readSnapshot(dst))!==originalHash)throw Error('DATABASE_VERIFICATION_FAILED');stage='VERIFY_UNCHANGED_SOURCE';if(snapshotHash(await readSnapshot(sourcePool))!==originalHash)throw Error('SOURCE_CHANGED_DURING_COPY');
+  const counts=Object.fromEntries(migrationTables.map(t=>[t,tables[t].length]));stage='SAVE_MANIFEST';await backupBucket.put(prefix+'/manifest.aes',encryptedBackup({version:1,counts,files:manifest,sourceHash:originalHash},backupKey));await dst.query('INSERT INTO edu.migration_imports(source_site_id,source_hash,backup_prefix,counts,completed_at) VALUES($1,$2,$3,$4,now())',[siteId,originalHash,prefix,JSON.stringify(counts)]);await dst.query('COMMIT');await src.query('COMMIT');report('MIGRATION_COMPLETE_VERIFIED');return {alreadyCompleted:false,counts,pdfs:manifest.length};
+ }catch(error){await dst?.query('ROLLBACK').catch(()=>{});await src?.query('ROLLBACK').catch(()=>{});report('MIGRATION_STOPPED '+stage);throw Error('MIGRATION_STOPPED '+stage);}finally{dst?.release();src?.release();}
+}

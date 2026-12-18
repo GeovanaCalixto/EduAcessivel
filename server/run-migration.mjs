@@ -1,0 +1,8 @@
+import {createClient} from '@supabase/supabase-js';import {getStore} from '@netlify/blobs';import {postgresPool} from './database.mjs';import {supabaseBucket} from './storage.mjs';import {migrateRemote} from './migrate-remote.mjs';
+export async function runMigration(){
+ for(const key of ['SOURCE_DATABASE_URL','SOURCE_NETLIFY_AUTH_TOKEN','SOURCE_NETLIFY_SITE_ID','MIGRATION_BACKUP_KEY'])if(!process.env[key])throw Error('Configure '+key+' para a transferência.');
+ if(process.env.SOURCE_DATABASE_URL===process.env.DATABASE_URL)throw Error('A origem precisa ser diferente do destino.');
+ const sourcePool=postgresPool(process.env.SOURCE_DATABASE_URL,{schema:'public',ca:process.env.SOURCE_DATABASE_CA_CERT}),targetPool=postgresPool(process.env.DATABASE_URL,{ca:process.env.DATABASE_CA_CERT}),client=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false,autoRefreshToken:false}}),backups=client.storage.from('edu-migration-backups');
+ const backupBucket={async put(key,bytes){const r=await backups.upload(key,bytes,{contentType:'application/octet-stream',upsert:false});if(r.error)throw Error('PRIVATE_BACKUP_UPLOAD_FAILED');}};
+ try{return await migrateRemote({sourcePool,targetPool,siteId:process.env.SOURCE_NETLIFY_SITE_ID,backupKey:Buffer.from(process.env.MIGRATION_BACKUP_KEY,'base64'),sourceStore:getStore({name:'edu-private-pdfs',siteID:process.env.SOURCE_NETLIFY_SITE_ID,token:process.env.SOURCE_NETLIFY_AUTH_TOKEN,consistency:'strong'}),destinationBucket:supabaseBucket(client),backupBucket});}finally{await sourcePool.end();await targetPool.end();}
+}
