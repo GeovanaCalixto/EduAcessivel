@@ -54,7 +54,7 @@
     const studyProfile=(await get('SELECT school_year,subject,age,stage FROM study_profiles WHERE user_id=?',user.id))||{school_year:'',subject:'',age:null,stage:'young'};
     const personalMaterials=(await all('SELECT id,title,content,created FROM personal_materials WHERE user_id=?',user.id)).map(m=>({...m,validation:'unvalidated'}));
     const personalFiles=(await all('SELECT d.id,d.title,d.filename,d.bytes,d.created,t.status AS reading_status,t.pages,t.supplement FROM personal_documents d LEFT JOIN document_texts t ON t.document_id=d.id WHERE d.user_id=?',user.id)).map(m=>({...m,validation:'unvalidated'}));
-    const liveContext=(await all('SELECT * FROM live_context ORDER BY created DESC LIMIT 200')).filter(c=>lessonIds.has(c.lesson_id));
+    const liveContext=(await all("SELECT * FROM live_context WHERE id NOT LIKE 'session:%' AND id NOT LIKE 'draft:%' ORDER BY created DESC")).filter(c=>lessonIds.has(c.lesson_id));
     const supportSummary=user.role==='teacher'?(await all('SELECT e.class_id,u.prefs FROM enrollments e JOIN users u ON u.id=e.student')).filter(e=>classIds.has(e.class_id)).reduce((acc,e)=>{const p=JSON.parse(e.prefs);for(const key of ['contrast','large','reduced','audio','simple'])if(p[key])acc[key]=(acc[key]||0)+1;return acc;},{}):{};
     return { version:'0.8.0-cloud',user: publicUser(user), classes, lessons, schedule, attendance, messages, contacts, materials, files, personalMaterials, personalFiles, studyProfile, liveContext, supportSummary, entitlements:{studentPays:false,classesMax:user.role==='teacher'?3:null,storageMax:user.role==='teacher'?1024**3:null,storageUsed:(await storageUsed(user)),assistantDailyLimit:20,assistantLimitStatus:'provisional',billingEnabled:false}, help, submissions, members, events: (await all('SELECT kind,created FROM events WHERE user_id=?', user.id)), capabilities: { ai: null, localAIConfigured: false, cloudAIConfigured: !!localAI.enabled, voice: 'browser-dependent', authentication: true, persistent: true } };
   }
@@ -103,6 +103,37 @@
         (await session(u.id)); return send(200, (await state(u)));
       }
       if (!user) fail('Entre na sua conta para continuar.', 401);
+      if(req.method==='GET'&&url.pathname==='/api/live-feed'){
+        const l=await lessonAccess(user,url.searchParams.get('lessonId'));
+        const rows=await all('SELECT * FROM live_context WHERE lesson_id=? ORDER BY created,id',l.id),session=rows.find(r=>r.id==='session:'+l.id),draft=rows.find(r=>r.id==='draft:'+l.id);
+        let meta={};try{meta=JSON.parse(session?.content||'{}');}catch{}
+        return send(200,{lessonId:l.id,status:l.status,active:l.status==='live'&&meta.active&&Date.now()-Date.parse(session.created)<30000,draft:draft?.content||'',segments:rows.filter(r=>!r.id.startsWith('session:')&&!r.id.startsWith('draft:'))});
+      }
+      if(req.method==='POST'&&url.pathname==='/api/live-sync'){
+        const l=await lessonAccess(user,body.lessonId,true);if(l.status!=='live')fail('A aula precisa estar em andamento.');
+        const sid=field(body.sessionId,'Sessão',36);if(!/^[a-f0-9-]{36}$/.test(sid))fail('Sessão inválida.');
+        if(!['start','update','stop'].includes(body.action))fail('Ação inválida.');
+        const current=await get('SELECT * FROM live_context WHERE id=?','session:'+l.id);let meta={};try{meta=JSON.parse(current?.content||'{}');}catch{}
+        if(body.action==='start'){if(meta.active&&meta.sessionId!==sid&&Date.now()-Date.parse(current.created)<30000)fail('Já existe uma transcrição ativa nesta aula. Pare no dispositivo que iniciou ou aguarde 30 segundos após a desconexão.',409);}
+        else if(meta.sessionId!==sid||!meta.active)fail('Esta sessão de transcrição não está mais ativa.',409);
+        const segments=body.segments||[];if(!Array.isArray(segments)||segments.length>20)fail('Trechos inválidos.');
+        const statements=[];
+        for(const segment of segments){if(typeof segment.id!=='string'||!segment.id.startsWith(sid+':')||!/^\d{8}$/.test(segment.id.slice(37)))fail('Identificador de trecho inválido.');statements.push(db.prepare('INSERT OR IGNORE INTO live_context VALUES(?,?,?,?)').bind(segment.id,l.id,field(segment.content,'Transcrição',6000),now()));}
+        const draft=field(body.draft||'','Fala em transcrição',6000,0),updated=now();
+        statements.push(db.prepare('INSERT INTO live_context VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET content=excluded.content,created=excluded.created').bind('session:'+l.id,l.id,JSON.stringify({sessionId:sid,active:body.action!=='stop'}),updated));
+        statements.push(db.prepare('INSERT INTO live_context VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET content=excluded.content,created=excluded.created').bind('draft:'+l.id,l.id,body.action==='stop'?'':draft,updated));
+        await db.batch(statements);return send(200,{ok:true,saved:segments.length});
+      }
+      if(req.method==='POST'&&url.pathname==='/api/class-edit'){
+        const c=await classAccess(user,body.id,true);await run('UPDATE classes SET title=?,subject=? WHERE id=?',field(body.title,'Nome da turma',100),field(body.subject,'Disciplina',100),c.id);return send(200,await state(user));
+      }
+      if(req.method==='POST'&&url.pathname==='/api/class-delete'){
+        const c=await classAccess(user,body.id,true);if(body.confirmation!=='EXCLUIR')fail('Confirme a exclusão da turma.');
+        const files=await all('SELECT content FROM documents WHERE class_id=?',c.id);for(const f of files)if(typeof f.content==='string'&&f.content.startsWith('pdf/'))await env.BUCKET.delete(f.content);
+        const operations=[['DELETE FROM attendance WHERE event_id IN (SELECT id FROM class_schedule WHERE class_id=?)',c.id],['DELETE FROM messages WHERE class_id=?',c.id],['DELETE FROM class_schedule WHERE class_id=?',c.id],['DELETE FROM document_texts WHERE document_id IN (SELECT id FROM documents WHERE class_id=?)',c.id],['DELETE FROM documents WHERE class_id=?',c.id],['DELETE FROM materials WHERE class_id=?',c.id],['DELETE FROM help WHERE lesson_id IN (SELECT id FROM lessons WHERE class_id=?)',c.id],['DELETE FROM submissions WHERE lesson_id IN (SELECT id FROM lessons WHERE class_id=?)',c.id],['DELETE FROM live_context WHERE lesson_id IN (SELECT id FROM lessons WHERE class_id=?)',c.id],['DELETE FROM lessons WHERE class_id=?',c.id],['DELETE FROM enrollments WHERE class_id=?',c.id],['DELETE FROM creation_requests WHERE class_id=?',c.id],['DELETE FROM classes WHERE id=?',c.id]];
+        await db.batch(operations.map(([sql,...args])=>db.prepare(sql).bind(...args)));return send(200,await state(user));
+      }
+
       if(req.method==='GET'&&url.pathname==='/api/message-status'){const unread=(await get('SELECT count(*) AS n FROM messages WHERE recipient=? AND read_at IS NULL',user.id)).n;const latest=await get('SELECT id FROM messages WHERE recipient=? AND read_at IS NULL ORDER BY created DESC LIMIT 1',user.id);return send(200,{unread,latestId:latest?.id||''});}
       if (req.method === 'GET' && ['/api/ai-status','/api/local-ai-status'].includes(url.pathname)) return send(200, await localAI.status());
       if(req.method==='GET'&&url.pathname.startsWith('/api/personal-files/')){const f=(await get('SELECT * FROM personal_documents WHERE id=? AND user_id=?',url.pathname.split('/').pop(),user.id));if(!f)fail('Arquivo pessoal indisponível.',404);res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':f.bytes,'Content-Disposition':`attachment; filename="material.pdf"; filename*=UTF-8''${encodeURIComponent(f.filename)}`,'Cache-Control':'no-store'});return res.end(Buffer.from(f.content));}
@@ -289,7 +320,7 @@
         const library=await librarySources(user,l.class_id,{lessonId:l.id});
         let sources=library.sources;
         sources.push({id:l.id,title:'Conteúdo da aula: '+l.title,content:l.content});
-        const context=(await get('SELECT * FROM live_context WHERE lesson_id=? ORDER BY created DESC LIMIT 1',l.id));if(context)sources.push({id:context.id,title:'Ponto atual publicado pelo professor',content:context.content});
+        
         sources=rankLibrarySources(sources,body.question).chunks;
         if (localAI.enabled && sources.length) {
           try {

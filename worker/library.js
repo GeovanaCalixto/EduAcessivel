@@ -25,6 +25,7 @@
       if(index?.extracted_text)sources.push({id:file.id,title:file.title+' (PDF)',content:index.extracted_text,kind:'pdf'});
       if(index?.supplement)sources.push({id:file.id,title:file.title+' — complemento textual',content:index.supplement,kind:'supplement'});
     }
+    if(!documentId){for(const lesson of lessons.filter(l=>allowed.has(l.id)&&(!lessonId||l.id===lessonId))){const segments=await all("SELECT * FROM live_context WHERE lesson_id=? AND id NOT LIKE 'session:%' AND id NOT LIKE 'draft:%' ORDER BY created",lesson.id);for(const c of segments)sources.push({id:c.id,title:'Transcrição da aula - fala do professor',content:c.content,kind:'transcript'});}}
     return {sources,warnings,files:files.map(f=>({id:f.id,title:f.title,filename:f.filename})),texts:documentId?[]:texts.map(m=>({id:m.id,title:m.title}))};
   }
   function rankLibrarySources(sources,question,ignore=''){

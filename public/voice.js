@@ -14,7 +14,7 @@ function preferredVoice(voices){
  };
  return portuguese.sort((a,b)=>score(b)-score(a))[0]||null;
 }
-async function speakNatural(text){
+async function speakNatural(text){if(typeof eduLiveCapture!=='undefined'&&eduLiveCapture){notify('Pause a transcrição antes de ouvir o Edu, para que a voz do aplicativo não seja transcrita como fala do professor.');return;}
  const engine=window.speechSynthesis;
  if(!engine){notify('Leitura em áudio indisponível neste navegador. O texto e seus recursos assistivos continuam disponíveis.');return;}
  const request=++voiceRequest;engine.cancel();
