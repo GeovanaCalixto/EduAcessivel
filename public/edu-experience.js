@@ -71,6 +71,37 @@ function eduGuidedValue(text,spoken=false){if(data||welcomeStage!=='access'||!gu
  if(!send){if(input.name==='name')value=value.replace(/^(?:meu nome [ée]|me chamo|pode me chamar de)\s+/i,'');if(input.name==='email')value=eduEmailDictation(value,input.value,spoken);if(input.name==='role'){if(/professor/i.test(value))value='teacher';else if(/alun|estudante/i.test(value))value='student';else{notify('Diga estudante ou professor e depois enviar.');return true;}}input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));stash();}
  if(submit){if(form.reportValidity()){form.requestSubmit();const next=document.querySelector('#auth-form');if(next?.querySelector('input[type=password]')&&!next.querySelector('input:not([type=password]),select')){endDictation();notify('Preencha a senha no campo seguro. O microfone foi encerrado.');}}}else notify(input.name==='name'?`Nome preenchido: ${value}. Diga ou escreva enviar para continuar.`:'Resposta preenchida. Revise e diga ou escreva enviar.');return true;
 }
-function receiveEduSpeech(text,target){const control=eduControlIntent(text);if(control){runEduControl(control).catch(e=>notify(e.message));return true;}if(target==='entry-chat'&&eduGuidedValue(text,true))return true;const input=document.getElementById(target);if(!input||input.type==='password')return false;const send=/^(?:enviar|envie|pode enviar)[.!?]*$/i.test(text.trim()),suffix=/[,\s]+(?:e )?(?:enviar|envie)[.!?]*$/i;if(send){if(input.value.trim())input.form?.requestSubmit();return true;}if(suffix.test(text)){input.value=text.replace(suffix,'').trim();input.dispatchEvent(new Event('input',{bubbles:true}));input.form?.requestSubmit();return true;}return false;}
+function eduNavigationIntent(text){
+ let n=String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/^(?:edu[, ]+|por favor[, ]+)+/,'').replace(/[, ]*por favor[.!?]*$/,'').replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+ n=n.replace(/^(?:eu quero|quero|pode|poderia) /,'');
+ if(/^(?:voltar|volte|retornar|retorne|ir|va)(?: a| para| pra)?(?: a| o)? (?:conversa(?: principal| inicial| com (?:o )?edu)?|tela inicial|inicio)$/.test(n)||/^(?:fechar|feche|sair d[ao]) (?:a |o )?(?:menu de )?acessibilidade$/.test(n))return 'conversation';
+ return null;
+}
+function runEduNavigation(){
+ if(!data)stash();closeModal();
+ if(data){page='home';workspaceMessage=typeof classDraft!=='undefined'&&classDraft?classPrompt():'O que você quer fazer agora?';workspaceSources=[];workspaceValidation='';}
+ else{welcomeStage='welcome';entryMessage='Você voltou à conversa com o Edu. Podemos continuar quando quiser.';}
+ render();document.querySelector(data?'#workspace-chat':'#entry-chat')?.focus();
+ const live=document.querySelector('#announcer');if(live)live.textContent='Você voltou à conversa com o Edu.';
+}
+function receiveEduSpeech(text,target){
+ const control=eduControlIntent(text);if(control){runEduControl(control).catch(e=>notify(e.message));return true;}
+ if(eduNavigationIntent(text)){runEduNavigation();return true;}
+ if(target==='entry-chat'&&eduGuidedValue(text,true))return true;
+ const input=document.getElementById(target);
+ if(target==='workspace-chat'&&typeof classDraft!=='undefined'&&classDraft&&typeof classConversationAction==='function'){
+  const ready=!!(classDraft.title&&classDraft.subject),action=classConversationAction(text,ready);
+  if(action){
+   const send=/^(?:enviar|envie)[.!?]*$/i.test(text.trim());
+   if(action==='confirm'&&input?.value.trim()&&(!ready||send))input.form?.requestSubmit();else handleClassMessage(text);
+   return true;
+  }
+ }
+ if(!input||input.type==='password')return false;
+ const send=/^(?:enviar|envie|pode enviar)[.!?]*$/i.test(text.trim()),suffix=/[,\s]+(?:e )?(?:enviar|envie)[.!?]*$/i;
+ if(send){if(input.value.trim())input.form?.requestSubmit();return true;}
+ if(suffix.test(text)){input.value=text.replace(suffix,'').trim();input.dispatchEvent(new Event('input',{bubbles:true}));input.form?.requestSubmit();return true;}
+ return false;
+}
 function eduAccessibilityHelp(text){const n=text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(!/^(?:edu[, ]+)?(?:como|o que|para que|qual)\b/.test(n))return null;if(/contraste/.test(n))return 'O alto contraste aumenta a diferença entre o texto e o fundo. Para ativar aqui, escreva ou diga: “Edu, ativa o contraste”. Também está disponível em Acessibilidade. Como você fez uma pergunta, não alterei sua preferência.';if(/fonte|letra|tamanho do texto/.test(n))return 'Para ajustar o texto aqui, diga ou escreva “Edu, aumenta a letra” ou “aumentar a fonte em 20%”. Você também pode escolher o tamanho em Acessibilidade. Esta explicação não muda sua preferência.';return null;}
-document.addEventListener('submit',event=>{if(!['entry-chat-form','workspace-chat-form'].includes(event.target.id))return;const text=String(new FormData(event.target).get('message')||'');const control=eduControlIntent(text),help=eduAccessibilityHelp(text);if(control||help||event.target.id==='entry-chat-form'&&eduGuidedValue(text)){event.preventDefault();event.stopImmediatePropagation();if(help)eduControlMessage(help);else if(control)runEduControl(control).catch(error=>notify(error.message));}},true);
+document.addEventListener('submit',event=>{if(!['entry-chat-form','workspace-chat-form'].includes(event.target.id))return;const text=String(new FormData(event.target).get('message')||'');const control=eduControlIntent(text),help=eduAccessibilityHelp(text),navigation=eduNavigationIntent(text);if(control||help||navigation||event.target.id==='entry-chat-form'&&eduGuidedValue(text)){event.preventDefault();event.stopImmediatePropagation();if(navigation)runEduNavigation();else if(help)eduControlMessage(help);else if(control)runEduControl(control).catch(error=>notify(error.message));}},true);
