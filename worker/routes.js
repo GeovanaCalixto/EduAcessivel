@@ -43,17 +43,17 @@
       const { answer, ...rest } = l; return user.role === 'teacher' ? l : rest;
     });
     const lessonIds = new Set(lessons.map(l => l.id));
-    const materials = (await all('SELECT * FROM materials')).filter(m => classIds.has(m.class_id) && (!m.lesson_id || lessonIds.has(m.lesson_id)));
+    const materials = (await all('SELECT * FROM materials')).filter(m => classIds.has(m.class_id) && (!m.lesson_id || lessonIds.has(m.lesson_id)) && (user.role==='teacher'||m.authorized===1));
     const help = (await all('SELECT h.*,u.name AS student_name FROM help h JOIN users u ON h.student=u.id ORDER BY h.created DESC')).filter(h => lessonIds.has(h.lesson_id) && (user.role === 'teacher' || h.student === user.id));
     const submissions = (await all('SELECT s.*,u.name AS student_name FROM submissions s JOIN users u ON s.student=u.id')).filter(s => lessonIds.has(s.lesson_id) && (user.role === 'teacher' || s.student === user.id));
     const members = user.role === 'teacher' ? (await all('SELECT e.class_id,u.id,u.name FROM enrollments e JOIN users u ON u.id=e.student')).filter(e => classIds.has(e.class_id)) : [];
     const contacts=user.role==='teacher'?members.map(m=>({...m,role:'student'})):(await all('SELECT c.id AS class_id,u.id,u.name FROM classes c JOIN users u ON u.id=c.owner')).filter(c=>classIds.has(c.class_id)).map(c=>({...c,role:'teacher'}));
     const attendance=(await all('SELECT a.*,s.class_id FROM attendance a JOIN class_schedule s ON s.id=a.event_id')).filter(a=>classIds.has(a.class_id)&&(user.role==='teacher'||a.student===user.id));
     const messages=await all('SELECT m.*,c.title AS class_title,s.name AS sender_name,r.name AS recipient_name FROM messages m JOIN classes c ON c.id=m.class_id JOIN users s ON s.id=m.sender JOIN users r ON r.id=m.recipient WHERE m.sender=? OR m.recipient=? ORDER BY m.created DESC',user.id,user.id);
-    const files=(await all('SELECT id,class_id,lesson_id,title,filename,bytes,created FROM documents')).filter(f=>classIds.has(f.class_id)&&(!f.lesson_id||lessonIds.has(f.lesson_id)));
+    const files=(await all('SELECT d.id,d.class_id,d.lesson_id,d.title,d.filename,d.bytes,d.created,t.status AS reading_status,t.pages,t.supplement FROM documents d LEFT JOIN document_texts t ON t.document_id=d.id')).filter(f=>classIds.has(f.class_id)&&(!f.lesson_id||lessonIds.has(f.lesson_id))).map(f=>({...f,reading_status:f.reading_status||'pending',reading_message:pdfStatusMessage(f.reading_status||'pending')}));
     const studyProfile=(await get('SELECT school_year,subject,age,stage FROM study_profiles WHERE user_id=?',user.id))||{school_year:'',subject:'',age:null,stage:'young'};
     const personalMaterials=(await all('SELECT id,title,content,created FROM personal_materials WHERE user_id=?',user.id)).map(m=>({...m,validation:'unvalidated'}));
-    const personalFiles=(await all('SELECT id,title,filename,bytes,created FROM personal_documents WHERE user_id=?',user.id)).map(m=>({...m,validation:'unvalidated'}));
+    const personalFiles=(await all('SELECT d.id,d.title,d.filename,d.bytes,d.created,t.status AS reading_status,t.pages,t.supplement FROM personal_documents d LEFT JOIN document_texts t ON t.document_id=d.id WHERE d.user_id=?',user.id)).map(m=>({...m,validation:'unvalidated'}));
     const liveContext=(await all('SELECT * FROM live_context ORDER BY created DESC LIMIT 200')).filter(c=>lessonIds.has(c.lesson_id));
     const supportSummary=user.role==='teacher'?(await all('SELECT e.class_id,u.prefs FROM enrollments e JOIN users u ON u.id=e.student')).filter(e=>classIds.has(e.class_id)).reduce((acc,e)=>{const p=JSON.parse(e.prefs);for(const key of ['contrast','large','reduced','audio','simple'])if(p[key])acc[key]=(acc[key]||0)+1;return acc;},{}):{};
     return { version:'0.8.0-cloud',user: publicUser(user), classes, lessons, schedule, attendance, messages, contacts, materials, files, personalMaterials, personalFiles, studyProfile, liveContext, supportSummary, entitlements:{studentPays:false,classesMax:user.role==='teacher'?3:null,storageMax:user.role==='teacher'?1024**3:null,storageUsed:(await storageUsed(user)),assistantDailyLimit:20,assistantLimitStatus:'provisional',billingEnabled:false}, help, submissions, members, events: (await all('SELECT kind,created FROM events WHERE user_id=?', user.id)), capabilities: { ai: null, localAIConfigured: false, cloudAIConfigured: !!localAI.enabled, voice: 'browser-dependent', authentication: true, persistent: true } };
@@ -112,6 +112,19 @@
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return send(200, (await state(user)));
       if (req.method !== 'POST') fail('Rota não encontrada.', 404);
+      if(url.pathname==='/api/library-query')return send(200,await answerClassLibrary(user,body));
+      if(url.pathname==='/api/library-index'){
+        const file=await get('SELECT * FROM documents WHERE id=?',body.id);if(!file)fail('PDF não encontrado.',404);await classAccess(user,file.class_id,true);await preparePdfText(file,!!body.force);return send(200,await state(user));
+      }
+      if(url.pathname==='/api/library-edit'){
+        const table=body.kind==='pdf'?'documents':body.kind==='text'?'materials':null;if(!table)fail('Tipo de material inválido.');
+        const item=await get('SELECT * FROM '+table+' WHERE id=?',body.id);if(!item)fail('Material não encontrado.',404);await classAccess(user,item.class_id,true);
+        const classId=field(body.classId,'Turma de destino',100);await classAccess(user,classId,true);
+        if(body.lessonId){const lesson=await lessonAccess(user,body.lessonId,true);if(lesson.class_id!==classId)fail('Escolha uma aula da turma de destino.');}
+        const title=field(body.title||item.title,'Título',150),statements=[db.prepare('UPDATE '+table+' SET class_id=?,lesson_id=?,title=? WHERE id=?').bind(classId,body.lessonId||null,title,item.id)];
+        if(table==='documents'&&body.supplement!==undefined){const extra=field(String(body.supplement),'Complemento textual',100000,0);statements.push(db.prepare("INSERT INTO document_texts VALUES(?,'',?,'pending',0,?) ON CONFLICT(document_id) DO UPDATE SET supplement=excluded.supplement,updated=excluded.updated").bind(item.id,extra,now()));}
+        await db.batch(statements);return send(200,await state(user));
+      }
       if (url.pathname === '/api/delete-account') {
         if (body.confirmation !== 'EXCLUIR') fail('Confirme a exclusão definitiva da sua conta.');
         const password = field(body.password, 'Senha atual', 128);
@@ -124,6 +137,7 @@
         const ownedClasses='SELECT id FROM classes WHERE owner=?';
         const ownedLessons=`SELECT id FROM lessons WHERE class_id IN (${ownedClasses})`;
         const statements=[
+          ['DELETE FROM document_texts WHERE document_id IN (SELECT id FROM personal_documents WHERE user_id=?) OR document_id IN (SELECT d.id FROM documents d JOIN classes c ON c.id=d.class_id WHERE c.owner=?)',user.id,user.id],
           ['DELETE FROM help WHERE student=? OR lesson_id IN ('+ownedLessons+')',user.id,user.id],
           ['DELETE FROM submissions WHERE student=? OR lesson_id IN ('+ownedLessons+')',user.id,user.id],
           ['DELETE FROM live_context WHERE lesson_id IN ('+ownedLessons+')',user.id],
@@ -194,6 +208,7 @@
       if(url.pathname==='/api/live-context'){
         const lesson=(await lessonAccess(user,body.lessonId,true));if(lesson.status!=='live')fail('Inicie a aula antes de publicar seu contexto ao vivo.');(await run('INSERT INTO live_context VALUES(?,?,?,?)',id(),lesson.id,field(body.content,'Ponto atual',6000),now()));
       } else if(url.pathname==='/api/chat'){
+        if(body.classId)return send(200,await answerClassLibrary(user,{...body,answer:true}));
         const question=field(body.question,'Pergunta',2000),calculation=calculate(question);
         if(calculation)return send(200,{message:calculation.message,mode:'calculator',ai:false,validation:'calculation',sources:[]});
         const status=await localAI.status();
@@ -208,7 +223,8 @@
         const stage=['child','teen','young','adult'].includes(body.stage)?body.stage:recommended;
         (await run('INSERT INTO study_profiles VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET school_year=excluded.school_year,subject=excluded.subject,age=excluded.age,stage=excluded.stage',user.id,schoolYear,subject,age,stage));
       } else if(url.pathname==='/api/personal-pdf'){
-        if(typeof body.base64!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(body.base64))fail('Arquivo inválido.');const bytes=Buffer.from(body.base64,'base64');if(bytes.length>5*1024*1024)fail('O PDF deve ter até 5 MB.',413);if(bytes.subarray(0,5).toString()!=='%PDF-')fail('O arquivo deve ser um PDF.');(await storageCheck(user,bytes.length));(await run('INSERT INTO personal_documents VALUES(?,?,?,?,?,?,?)',id(),user.id,field(body.title,'Título',150),field(body.filename,'Nome',200).replace(/[\r\n\\/]/g,'_'),bytes.length,bytes,now()));
+        const supplement=field(body.supplement||'','Complemento textual',100000,0);
+        if(typeof body.base64!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(body.base64))fail('Arquivo inválido.');const bytes=Buffer.from(body.base64,'base64');if(bytes.length>5*1024*1024)fail('O PDF deve ter até 5 MB.',413);if(bytes.subarray(0,5).toString()!=='%PDF-')fail('O arquivo deve ser um PDF.');(await storageCheck(user,bytes.length));const documentId=id();await run('INSERT INTO personal_documents VALUES(?,?,?,?,?,?,?)',documentId,user.id,field(body.title,'Título',150),field(body.filename,'Nome',200).replace(/[\r\n\\/]/g,'_'),bytes.length,bytes,now());await savePdfText(documentId,bytes,supplement);
       } else if(url.pathname==='/api/personal-materials'){
         const title=field(body.title,'Título',150),content=field(body.content,'Texto',100000);(await storageCheck(user,Buffer.byteLength(content)));(await run('INSERT INTO personal_materials VALUES(?,?,?,?,?)',id(),user.id,title,content,now()));
       } else if (url.pathname === '/api/preferences') {
@@ -216,12 +232,13 @@
         const clean = { scale: (Number.isFinite(p.scale) && p.scale>=1 && p.scale<=2) ? p.scale : 1, contrast: !!p.contrast, reduced: !!p.reduced, audio: !!p.audio, mascotStage:['child','teen','young','adult'].includes(p.mascotStage)?p.mascotStage:null, large: !!p.large, simple: !!p.simple, mascot: ['young','growing','mature','hidden'].includes(p.mascot) ? p.mascot : 'growing', rewards: p.rewards !== false };
         (await run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify(clean), user.id)); (await record(user, 'preferences'));
       } else if(url.pathname==='/api/pdf-upload'){
+        const supplement=field(body.supplement||'','Complemento textual',100000,0);
         (await classAccess(user,body.classId,true));if(body.lessonId){const l=(await lessonAccess(user,body.lessonId,true));if(l.class_id!==body.classId)fail('Selecione uma aula da mesma turma.');}
         if(typeof body.base64!=='string'||!/^[A-Za-z0-9+/]*={0,2}$/.test(body.base64))fail('Arquivo inválido.');
         const bytes=Buffer.from(body.base64,'base64');if(bytes.length>5*1024*1024)fail('O PDF deve ter até 5 MB.',413);if(bytes.subarray(0,5).toString()!=='%PDF-')fail('O arquivo deve ser um PDF.');
         (await storageCheck(user,bytes.length));
         const filename=field(body.filename,'Nome do arquivo',200).replace(/[\r\n\\/]/g,'_');
-        (await run('INSERT INTO documents VALUES(?,?,?,?,?,?,?,?)',id(),body.classId,body.lessonId||null,field(body.title,'Título',150),filename,bytes.length,bytes,new Date().toISOString()));
+        const documentId=id();await run('INSERT INTO documents VALUES(?,?,?,?,?,?,?,?)',documentId,body.classId,body.lessonId||null,field(body.title,'Título',150),filename,bytes.length,bytes,new Date().toISOString());await savePdfText(documentId,bytes,supplement);
       } else if (url.pathname === '/api/classes') {
         if (user.role !== 'teacher') fail('Somente professores podem criar turmas.', 403);
         const requestId = body.requestId ? field(body.requestId, 'Identificador da solicitação', 80) : null;
@@ -269,20 +286,22 @@
         return send(200, { ...state(user), feedback: body.state === 'answered' ? (l.answer ? `Referência do professor: ${l.answer}. Compare com sua resposta; o professor pode complementar o feedback.` : 'Resposta registrada. O professor poderá acompanhar sua atividade.') : 'Atividade adiada. Você pode retomá-la quando quiser.' });
       } else if (url.pathname === '/api/assistant') {
         const l = (await lessonAccess(user, body.lessonId)); field(body.question, 'Pergunta', 2000); (await record(user, 'question'));
-        const sources = (await all('SELECT id,title,content FROM materials WHERE class_id=? AND authorized=1 AND (lesson_id=? OR lesson_id IS NULL)', l.class_id, l.id));
+        const library=await librarySources(user,l.class_id,{lessonId:l.id});
+        let sources=library.sources;
         sources.push({id:l.id,title:'Conteúdo da aula: '+l.title,content:l.content});
         const context=(await get('SELECT * FROM live_context WHERE lesson_id=? ORDER BY created DESC LIMIT 1',l.id));if(context)sources.push({id:context.id,title:'Ponto atual publicado pelo professor',content:context.content});
+        sources=rankLibrarySources(sources,body.question).chunks;
         if (localAI.enabled && sources.length) {
           try {
             const answer = await localAI.answer(body.question, sources,{history:safeHistory(body.history)});
-            return send(200, {mode:'cloud-ai',ai:true,message:`IA na nuvem · confira a resposta com os materiais e o professor.\n\n${answer}`,passages:sources.slice(0,3).map(s=>({source:s.title,id:s.id,text:s.content.slice(0,450)}))});
+            return send(200, {mode:'cloud-ai',ai:true,warnings:library.warnings,message:`IA na nuvem · confira a resposta com os materiais e o professor.\n\n${answer}`,passages:sources.slice(0,3).map(s=>({source:s.title,id:s.id,text:s.content.slice(0,450)}))});
           } catch { /* Mantém a busca textual disponível quando o modelo local falha. */ }
         }
         // Consulta literal a materiais; não é um modelo de IA nem uma resposta gerada.
         const words = body.question.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').match(/[a-z0-9]{4,}/g) || [];
         const candidates = sources.flatMap(s => s.content.split(/(?<=[.!?])\s+|\n+/).map(text => ({ source: s.title, id: s.id, text, score: words.filter(w => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(w)).length })));
         const passages = candidates.filter(x => x.score > 0).sort((a,b) => b.score-a.score).slice(0,3);
-        return send(200, { mode: 'material-search', ai: false, passages, message: passages.length ? 'Encontrei estes trechos nos materiais autorizados. Esta é uma busca textual, sem IA conectada.' : 'Não encontrei um trecho correspondente nos materiais autorizados. Você pode reformular a busca ou pedir ajuda ao professor. A IA ainda não está conectada.' });
+        return send(200, { mode: 'material-search', ai: false, warnings:library.warnings, passages, message: passages.length ? 'Encontrei estes trechos nos materiais autorizados. Esta é uma busca textual, sem IA conectada.' : 'Não encontrei um trecho correspondente nos materiais autorizados. Você pode reformular a busca ou pedir ajuda ao professor. A IA ainda não está conectada.' });
       } else fail('Rota não encontrada.', 404);
       return send(200, (await state((await get('SELECT * FROM users WHERE id=?', user.id)))));
     } catch (error) { if (!res.headersSent) send(error.status || 500, { error: error.status ? error.message : 'Não foi possível concluir. Tente novamente.' }); }
