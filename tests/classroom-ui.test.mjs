@@ -7,7 +7,7 @@ function context(role='teacher'){
 }
 test('Depois da aula, sem marcação é falta; antes dela é agendada; só registro docente muda a situação',()=>{
  const {c}=context('student'),event=c.data.schedule[0];assert.match(c.eduAttendanceStatus(event,'S',Date.parse('2026-12-02T00:00Z')),/^Falta — presença não registrada/);assert.match(c.eduAttendanceStatus(event,'S',Date.parse('2026-11-30T00:00Z')),/^Aula agendada/);
- c.data.attendance=[{event_id:'E',student:'S',status:'present'}];assert.match(c.eduAttendanceStatus(event,'S'),/^Presente/);assert.match(c.eduCalendarAttendance(event),/Avisar professor/);
+ assert.match(c.eduCalendarAttendance(event),/Avisar professor/);c.data.attendance=[{event_id:'E',student:'S',status:'present'}];assert.match(c.eduAttendanceStatus(event,'S'),/^Presente/);assert.doesNotMatch(c.eduCalendarAttendance(event),/Avisar professor/);
 });
 test('Mensagem ao professor tem destino e texto revisados; envio usa o destinatário vinculado',async()=>{
  const {c,calls,task}=context('student');c.beginEduCommsTask('message','Envie uma mensagem pro professor falando Eu estava presente, pode verificar a falta?');assert.equal(c.eduTaskStage(),'review');assert.equal(task().recipient,'T');assert.match(c.eduTaskPrompt(),/Eu estava presente/);assert.equal(calls.length,0);await c.saveEduTask();assert.equal(calls[0].route,'messages-send');assert.equal(calls[0].body.recipient,'T');assert.equal(calls[0].body.classId,'C');
@@ -26,4 +26,11 @@ test('Uma pergunta usada como texto da mensagem é conteúdo para o professor, n
 });
 test('Nomes citados no corpo da mensagem não mudam o destinatário; nome desconhecido pede escolha',()=>{
  const {c,task}=context();c.data.contacts.push({id:'J',name:'João Souza',class_id:'C',role:'student'});c.beginEduCommsTask('message','Envie mensagem para João Souza falando Ana Silva estava na aula');assert.equal(task().recipient,'J');c.cancelEduTask();c.beginEduCommsTask('message','Envie mensagem para Carlos falando Ana Silva estava na aula');assert.equal(task().recipient,'');assert.equal(c.eduTaskStage(),'recipient');c.cancelEduTask();c.beginEduCommsTask('message','Envie mensagem para professor da turma desconhecida falando Olá');assert.equal(c.eduTaskStage(),'class');
+});
+test('Aviso pode ser ouvido quando escolhido; contagem repetida não fala outra vez nem marca como lida',()=>{
+ const {c,calls}=context('student'),spoken=[];c.speak=text=>spoken.push(text);c.data.user.prefs={audio:true};c.data.messages=[{id:'M',recipient:'S',sender:'T',read_at:null}];c.eduUpdateMailboxState(c.data);c.eduUpdateMailboxState(c.data);assert.equal(spoken.length,1);assert.match(spoken[0],/mensagem/);assert.equal(calls.length,0);
+});
+test('Sair fecha a janela anterior e limpa o rascunho e os dados da caixa',async()=>{
+ const {c,task}=context('student');let closed=false;const dialog={innerHTML:'dados privados'};c.closeModal=()=>{closed=true;};const original=c.document.querySelector;c.document.querySelector=s=>s==='#modal'?dialog:original(s);c.endDictation=()=>{};c.stopNaturalVoice=()=>{};for(const key of ['workspaceHistory','workspaceHistoryContext','workspaceBusy','workspaceFollowLive','workspaceStudyMode','entryMessage','draft','chat','welcomeStage'])c[key]=null;
+ vm.runInContext(fs.readFileSync('public/assistant-controls.js','utf8'),c);c.beginEduCommsTask('message');await c.executeAssistantControl({action:'logout'});assert.equal(closed,true);assert.equal(dialog.innerHTML,'');assert.equal(c.data,null);assert.equal(task(),null);
 });

@@ -71,7 +71,7 @@ async function saveEduTask(){const t=eduTaskDraft;if(!t||t.saving||eduTaskStage(
   else if(t.kind.startsWith('schedule')){calendarDay=t.date;calendarMonth=t.date.slice(0,7);page='calendar';workspaceMessage=(t.kind==='schedule-delete'?'Agendamento cancelado.':'Aula agendada. Os alunos vinculados à turma poderão vê-la no calendário.')+'\n\n'+calendarSummary(t.date);}
   else if(t.kind==='lesson'){page='lessons';workspaceMessage='Aula salva como planejada. Você pode dizer "agendar aula" para colocá-la no calendário.';}
   else{page=t.personal?'study':'materials';workspaceMessage=(t.personal?'Material pessoal salvo, não validado pela escola ou professor.':'Material adicionado à biblioteca da turma.')+(t.kind==='pdf'?' O PDF está disponível para download; a IA ainda não extrai o conteúdo dele.':'');}
-  render();eduSpeakIfEnabled();notify(t.kind.startsWith('schedule')?'Calendário atualizado.':'Material salvo.');
+  render();eduSpeakIfEnabled();notify(t.kind==='message'?'Mensagem enviada.':t.kind==='attendance'?'Chamada atualizada.':t.kind.startsWith('schedule')?'Calendário atualizado.':t.kind==='lesson'?'Aula salva.':'Material salvo.');
  }catch(error){if(data?.user.id!==uid)return;t.saving=false;workspaceMessage=error.message+' Os dados continuam aqui para você corrigir ou tentar novamente.';render();notify(error.message);}
 }
 function eduWorkspaceRequest(text){const n=eduCommandText(text).replace(/^(?:quero|gostaria de|pode) /,'');
