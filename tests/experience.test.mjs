@@ -79,7 +79,7 @@ test('Respostas têm semântica e não executam HTML fornecido pelo modelo',()=>
  assert.doesNotMatch(context.formatEduResponse('**Resultado**\n- Uma parte\n- Outra parte'),/\*\*/);
 });
 test('Painel usa o formatador na resposta exibida, não apenas uma função isolada',()=>{
- const c=vm.createContext({document:{addEventListener(){}},esc:context.esc,data:{user:{role:'student'},lessons:[]},page:'home',classDraft:null,brand:()=>'',button:()=>'',mascot:()=>'',compactComposer:()=>''});
+ const c=vm.createContext({document:{addEventListener(){}},esc:context.esc,data:{user:{role:'student'},lessons:[]},page:'home',classDraft:null,brand:()=>'',button:()=>'',mascot:()=>'',compactComposer:()=>'',eduMessagesButton:()=>''});
  vm.runInContext(fs.readFileSync('public/edu-experience.js','utf8')+'\n'+fs.readFileSync('public/workspace-v2.js','utf8')+'\nworkspaceMessage="## Divisão\\n\\n1. Forme grupos.\\n2. Conte cada grupo.\\n\\n12 ÷ 3 = 4";',c);
  const html=c.workspaceShell();assert.match(html,/<h3>Divisão<\/h3>/);assert.match(html,/<ol><li>/);assert.match(html,/edu-equation/);assert.doesNotMatch(html,/## Divisão/);
 });

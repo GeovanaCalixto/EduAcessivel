@@ -10,7 +10,7 @@ test('Tela de exclusão exige confirmação e volta ao início depois do sucesso
  let submitHandler,modal='',calls=0,renders=0,stops=0;
  const submit={disabled:false},error={hidden:true},form={id:'delete-account-form',querySelector:s=>s==='[type=submit]'?submit:error,reportValidity:()=>true,reset(){}};
  const c=vm.createContext({document:{addEventListener:(type,fn)=>{if(type==='submit')submitHandler=fn;}},data:{user:{email:'teste@example.test',role:'teacher'}},button:()=>'<button>Excluir minha conta</button>',esc:s=>s,endDictation(){stops++;},stopNaturalVoice(){},openModal:(title,body)=>{modal=body;},closeModal(){},FormData:class{*[Symbol.iterator](){yield ['password','account-test-123'];yield ['confirmation','EXCLUIR'];}},api:async(route,body)=>{calls++;assert.equal(route,'delete-account');assert.equal(body.confirmation,'EXCLUIR');return {ok:true};},render(){renders++;},notify(){}});
- for(const key of ['eduTaskDraft','calendarDay','calendarMonth','draft','chat','page','selected','step','authMode','guided','workspaceMessage','workspaceSources','workspaceHistory','workspaceHistoryContext','workspaceBusy','workspaceFollowLive','workspaceStudyMode','workspaceValidation','classDraft','entryMessage','welcomeStage'])c[key]=null;
+ for(const key of ['mailboxOwner','mailboxUnread','mailboxLatest','mailboxMessageId','attendanceEventId','eduTaskDraft','calendarDay','calendarMonth','draft','chat','page','selected','step','authMode','guided','workspaceMessage','workspaceSources','workspaceHistory','workspaceHistoryContext','workspaceBusy','workspaceFollowLive','workspaceStudyMode','workspaceValidation','classDraft','entryMessage','welcomeStage'])c[key]=null;
  vm.runInContext(fs.readFileSync('public/account.js','utf8'),c);
  c.showAccountDeletion();assert.equal(calls,0);assert.match(modal,/type="password"/);assert.match(modal,/type="checkbox"[^>]*required/);assert.match(modal,/Os alunos perderão/);assert.match(modal,/Cancelar/);assert.equal(stops,1);
  let stopped=false;await submitHandler({target:form,preventDefault(){},stopImmediatePropagation(){stopped=true;}});
@@ -22,6 +22,7 @@ test('Exclusão exige senha e confirmação, libera o e-mail e preserva outras c
  try{
   await pg.exec(fs.readFileSync('netlify/database/migrations/202612150001_initial.sql','utf8'));
  await pg.exec(fs.readFileSync('netlify/database/migrations/202612170001_class_schedule.sql','utf8'));
+ await pg.exec(fs.readFileSync('netlify/database/migrations/202612180001_attendance_messages.sql','utf8'));
   const client={sql:{unsafe:async(q,a)=>(await pg.query(q,a)).rows},pool:{connect:async()=>({query:(q,a)=>pg.query(q,a),release(){}})}};
   const objects=new Map(),env={DB:databaseAdapter(client),BUCKET:bucketAdapter({set:async(k,v)=>objects.set(k,v),get:async k=>objects.get(k)||null,delete:async k=>objects.delete(k)})};
   const browser=()=>{let cookie='';return async(path,body)=>{const r=await worker.fetch(new Request('https://edu.test/api/'+path,{method:body?'POST':'GET',headers:{Origin:'https://edu.test',Cookie:cookie,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env);if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];return {status:r.status,data:await r.json()};};};

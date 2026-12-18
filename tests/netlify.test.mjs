@@ -9,6 +9,7 @@ test('Netlify PostgreSQL: sessions, private files, atomic quota and class limit'
  try{
  await pg.exec(fs.readFileSync('netlify/database/migrations/202612150001_initial.sql','utf8'));
  await pg.exec(fs.readFileSync('netlify/database/migrations/202612170001_class_schedule.sql','utf8'));
+ await pg.exec(fs.readFileSync('netlify/database/migrations/202612180001_attendance_messages.sql','utf8'));
  const client={sql:{unsafe:async(q,a)=>(await pg.query(q,a)).rows},pool:{connect:async()=>({query:(q,a)=>pg.query(q,a),release(){}})}};
  const objects=new Map();const env={DB:databaseAdapter(client),BUCKET:bucketAdapter({set:async(k,v)=>objects.set(k,v),get:async k=>objects.get(k)||null,delete:async k=>objects.delete(k)})};
  function browser(){let cookie='';return async(path,body)=>{const r=await worker.fetch(new Request('https://edu.test/api/'+path,{method:body?'POST':'GET',headers:{Origin:'https://edu.test',Cookie:cookie,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env);if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];return {status:r.status,data:await r.json()};};}

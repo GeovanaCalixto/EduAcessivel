@@ -47,13 +47,16 @@
     const help = (await all('SELECT h.*,u.name AS student_name FROM help h JOIN users u ON h.student=u.id ORDER BY h.created DESC')).filter(h => lessonIds.has(h.lesson_id) && (user.role === 'teacher' || h.student === user.id));
     const submissions = (await all('SELECT s.*,u.name AS student_name FROM submissions s JOIN users u ON s.student=u.id')).filter(s => lessonIds.has(s.lesson_id) && (user.role === 'teacher' || s.student === user.id));
     const members = user.role === 'teacher' ? (await all('SELECT e.class_id,u.id,u.name FROM enrollments e JOIN users u ON u.id=e.student')).filter(e => classIds.has(e.class_id)) : [];
+    const contacts=user.role==='teacher'?members.map(m=>({...m,role:'student'})):(await all('SELECT c.id AS class_id,u.id,u.name FROM classes c JOIN users u ON u.id=c.owner')).filter(c=>classIds.has(c.class_id)).map(c=>({...c,role:'teacher'}));
+    const attendance=(await all('SELECT a.*,s.class_id FROM attendance a JOIN class_schedule s ON s.id=a.event_id')).filter(a=>classIds.has(a.class_id)&&(user.role==='teacher'||a.student===user.id));
+    const messages=await all('SELECT m.*,c.title AS class_title,s.name AS sender_name,r.name AS recipient_name FROM messages m JOIN classes c ON c.id=m.class_id JOIN users s ON s.id=m.sender JOIN users r ON r.id=m.recipient WHERE m.sender=? OR m.recipient=? ORDER BY m.created DESC',user.id,user.id);
     const files=(await all('SELECT id,class_id,lesson_id,title,filename,bytes,created FROM documents')).filter(f=>classIds.has(f.class_id)&&(!f.lesson_id||lessonIds.has(f.lesson_id)));
     const studyProfile=(await get('SELECT school_year,subject,age,stage FROM study_profiles WHERE user_id=?',user.id))||{school_year:'',subject:'',age:null,stage:'young'};
     const personalMaterials=(await all('SELECT id,title,content,created FROM personal_materials WHERE user_id=?',user.id)).map(m=>({...m,validation:'unvalidated'}));
     const personalFiles=(await all('SELECT id,title,filename,bytes,created FROM personal_documents WHERE user_id=?',user.id)).map(m=>({...m,validation:'unvalidated'}));
     const liveContext=(await all('SELECT * FROM live_context ORDER BY created DESC LIMIT 200')).filter(c=>lessonIds.has(c.lesson_id));
     const supportSummary=user.role==='teacher'?(await all('SELECT e.class_id,u.prefs FROM enrollments e JOIN users u ON u.id=e.student')).filter(e=>classIds.has(e.class_id)).reduce((acc,e)=>{const p=JSON.parse(e.prefs);for(const key of ['contrast','large','reduced','audio','simple'])if(p[key])acc[key]=(acc[key]||0)+1;return acc;},{}):{};
-    return { version:'0.8.0-cloud',user: publicUser(user), classes, lessons, schedule, materials, files, personalMaterials, personalFiles, studyProfile, liveContext, supportSummary, entitlements:{studentPays:false,classesMax:user.role==='teacher'?3:null,storageMax:user.role==='teacher'?1024**3:null,storageUsed:(await storageUsed(user)),assistantDailyLimit:20,assistantLimitStatus:'provisional',billingEnabled:false}, help, submissions, members, events: (await all('SELECT kind,created FROM events WHERE user_id=?', user.id)), capabilities: { ai: null, localAIConfigured: false, cloudAIConfigured: !!localAI.enabled, voice: 'browser-dependent', authentication: true, persistent: true } };
+    return { version:'0.8.0-cloud',user: publicUser(user), classes, lessons, schedule, attendance, messages, contacts, materials, files, personalMaterials, personalFiles, studyProfile, liveContext, supportSummary, entitlements:{studentPays:false,classesMax:user.role==='teacher'?3:null,storageMax:user.role==='teacher'?1024**3:null,storageUsed:(await storageUsed(user)),assistantDailyLimit:20,assistantLimitStatus:'provisional',billingEnabled:false}, help, submissions, members, events: (await all('SELECT kind,created FROM events WHERE user_id=?', user.id)), capabilities: { ai: null, localAIConfigured: false, cloudAIConfigured: !!localAI.enabled, voice: 'browser-dependent', authentication: true, persistent: true } };
   }
   async function handle(req,res){
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -100,6 +103,7 @@
         (await session(u.id)); return send(200, (await state(u)));
       }
       if (!user) fail('Entre na sua conta para continuar.', 401);
+      if(req.method==='GET'&&url.pathname==='/api/message-status'){const unread=(await get('SELECT count(*) AS n FROM messages WHERE recipient=? AND read_at IS NULL',user.id)).n;const latest=await get('SELECT id FROM messages WHERE recipient=? AND read_at IS NULL ORDER BY created DESC LIMIT 1',user.id);return send(200,{unread,latestId:latest?.id||''});}
       if (req.method === 'GET' && ['/api/ai-status','/api/local-ai-status'].includes(url.pathname)) return send(200, await localAI.status());
       if(req.method==='GET'&&url.pathname.startsWith('/api/personal-files/')){const f=(await get('SELECT * FROM personal_documents WHERE id=? AND user_id=?',url.pathname.split('/').pop(),user.id));if(!f)fail('Arquivo pessoal indisponível.',404);res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':f.bytes,'Content-Disposition':`attachment; filename="material.pdf"; filename*=UTF-8''${encodeURIComponent(f.filename)}`,'Cache-Control':'no-store'});return res.end(Buffer.from(f.content));}
       if(req.method==='GET' && url.pathname.startsWith('/api/files/')){
@@ -127,6 +131,8 @@
           ['DELETE FROM documents WHERE class_id IN ('+ownedClasses+')',user.id],
           ['DELETE FROM enrollments WHERE student=? OR class_id IN ('+ownedClasses+')',user.id,user.id],
           ['DELETE FROM creation_requests WHERE owner=?',user.id],
+          ['DELETE FROM messages WHERE sender=? OR recipient=? OR class_id IN ('+ownedClasses+')',user.id,user.id,user.id],
+          ['DELETE FROM attendance WHERE student=? OR marked_by=? OR event_id IN (SELECT id FROM class_schedule WHERE class_id IN ('+ownedClasses+'))',user.id,user.id,user.id],
           ['DELETE FROM class_schedule WHERE class_id IN ('+ownedClasses+')',user.id],
           ['DELETE FROM lessons WHERE class_id IN ('+ownedClasses+')',user.id],
           ['DELETE FROM classes WHERE owner=?',user.id],
@@ -158,7 +164,28 @@
       if(url.pathname==='/api/schedule-delete'){
         const event=await get('SELECT * FROM class_schedule WHERE id=?',body.id);if(!event)fail('Agendamento não encontrado.',404);
         await classAccess(user,event.class_id,true);if(body.confirmation!=='CANCELAR')fail('Confirme o cancelamento do agendamento.');
-        await run('DELETE FROM class_schedule WHERE id=?',event.id);return send(200,await state(await get('SELECT * FROM users WHERE id=?',user.id)));
+        await db.batch([db.prepare('DELETE FROM attendance WHERE event_id=?').bind(event.id),db.prepare('DELETE FROM class_schedule WHERE id=?').bind(event.id)]);return send(200,await state(await get('SELECT * FROM users WHERE id=?',user.id)));
+      }
+      if(url.pathname==='/api/attendance'){
+        const event=await get('SELECT * FROM class_schedule WHERE id=?',body.eventId);if(!event)fail('Agendamento não encontrado.',404);await classAccess(user,event.class_id,true);
+        if(!await get('SELECT 1 FROM enrollments WHERE class_id=? AND student=?',event.class_id,body.studentId))fail('O aluno precisa estar vinculado a esta turma.',403);
+        if(!['present','absent','clear'].includes(body.status))fail('Escolha presente, falta ou remover registro.');
+        if(body.status==='clear')await run('DELETE FROM attendance WHERE event_id=? AND student=?',event.id,body.studentId);
+        else await run('INSERT INTO attendance VALUES(?,?,?,?,?) ON CONFLICT(event_id,student) DO UPDATE SET status=excluded.status,marked_by=excluded.marked_by,updated=excluded.updated',event.id,body.studentId,body.status,user.id,now());
+        return send(200,await state(await get('SELECT * FROM users WHERE id=?',user.id)));
+      }
+      if(url.pathname==='/api/messages-send'){
+        const classId=field(body.classId,'Turma',100),group=await classAccess(user,classId),recipient=field(body.recipient,'Destinatário',100);
+        if(user.role==='student'){if(recipient!==group.owner)fail('Envie mensagens ao professor responsável pela sua turma.',403);}
+        else if(!await get('SELECT 1 FROM enrollments WHERE class_id=? AND student=?',classId,recipient))fail('Escolha um aluno vinculado à turma.',403);
+        if(body.eventId){const event=await get('SELECT class_id FROM class_schedule WHERE id=?',body.eventId);if(!event||event.class_id!==classId)fail('O agendamento deve pertencer à turma escolhida.');}
+        const key=body.requestId?field(body.requestId,'Identificador',100):id(),previous=await get('SELECT sender FROM messages WHERE id=?',key);if(previous&&previous.sender!==user.id)fail('Solicitação inválida.',403);
+        if(!previous)await run('INSERT INTO messages VALUES(?,?,?,?,?,?,?,NULL)',key,classId,body.eventId||null,user.id,recipient,field(body.message,'Mensagem',4000),now());
+        return send(200,await state(await get('SELECT * FROM users WHERE id=?',user.id)));
+      }
+      if(url.pathname==='/api/messages-read'){
+        const message=await get('SELECT * FROM messages WHERE id=?',body.id);if(!message)fail('Mensagem não encontrada.',404);if(message.recipient!==user.id)fail('Você não pode marcar esta mensagem como lida.',403);
+        await run('UPDATE messages SET read_at=? WHERE id=? AND read_at IS NULL',now(),message.id);return send(200,await state(await get('SELECT * FROM users WHERE id=?',user.id)));
       }
       if (url.pathname === '/api/logout') {
         (await run('DELETE FROM sessions WHERE token=?', await hashText(token)));
