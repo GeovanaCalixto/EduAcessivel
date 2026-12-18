@@ -24,3 +24,6 @@ test('Caixa postal e pendências são reconhecidas; aviso não marca mensagem co
 test('Uma pergunta usada como texto da mensagem é conteúdo para o professor, não consulta à caixa',()=>{
  const {c,task}=context('student');c.beginEduCommsTask('message');assert.equal(c.eduTaskStage(),'message');c.handleEduWorkspaceMessage('Tem mensagens para mim?');assert.equal(task().message,'Tem mensagens para mim?');assert.equal(c.eduTaskStage(),'review');
 });
+test('Nomes citados no corpo da mensagem não mudam o destinatário; nome desconhecido pede escolha',()=>{
+ const {c,task}=context();c.data.contacts.push({id:'J',name:'João Souza',class_id:'C',role:'student'});c.beginEduCommsTask('message','Envie mensagem para João Souza falando Ana Silva estava na aula');assert.equal(task().recipient,'J');c.cancelEduTask();c.beginEduCommsTask('message','Envie mensagem para Carlos falando Ana Silva estava na aula');assert.equal(task().recipient,'');assert.equal(c.eduTaskStage(),'recipient');c.cancelEduTask();c.beginEduCommsTask('message','Envie mensagem para professor da turma desconhecida falando Olá');assert.equal(c.eduTaskStage(),'class');
+});
