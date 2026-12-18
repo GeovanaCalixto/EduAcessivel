@@ -96,6 +96,34 @@
       }
       if (req.method === 'GET' && url.pathname === '/api/state') return send(200, (await state(user)));
       if (req.method !== 'POST') fail('Rota não encontrada.', 404);
+      if (url.pathname === '/api/delete-account') {
+        if (body.confirmation !== 'EXCLUIR') fail('Confirme a exclusão definitiva da sua conta.');
+        const password = field(body.password, 'Senha atual', 128);
+        const [salt, stored] = user.password.split(':');
+        if (!equalHash(stored, await passwordHash(password, salt))) fail('Senha atual incorreta. Sua conta não foi excluída.', 403);
+        const personalFiles = await all('SELECT content FROM personal_documents WHERE user_id=?',user.id);
+        const classFiles = await all('SELECT d.content FROM documents d JOIN classes c ON c.id=d.class_id WHERE c.owner=?',user.id);
+        // Remove only this account's private objects. Failure leaves the account available to retry.
+        for (const file of [...personalFiles,...classFiles]) if(typeof file.content==='string'&&file.content.startsWith('pdf/')) await env.BUCKET.delete(file.content);
+        const ownedClasses='SELECT id FROM classes WHERE owner=?';
+        const ownedLessons=`SELECT id FROM lessons WHERE class_id IN (${ownedClasses})`;
+        const statements=[
+          ['DELETE FROM help WHERE student=? OR lesson_id IN ('+ownedLessons+')',user.id,user.id],
+          ['DELETE FROM submissions WHERE student=? OR lesson_id IN ('+ownedLessons+')',user.id,user.id],
+          ['DELETE FROM live_context WHERE lesson_id IN ('+ownedLessons+')',user.id],
+          ['DELETE FROM materials WHERE class_id IN ('+ownedClasses+')',user.id],
+          ['DELETE FROM documents WHERE class_id IN ('+ownedClasses+')',user.id],
+          ['DELETE FROM enrollments WHERE student=? OR class_id IN ('+ownedClasses+')',user.id,user.id],
+          ['DELETE FROM creation_requests WHERE owner=?',user.id],
+          ['DELETE FROM lessons WHERE class_id IN ('+ownedClasses+')',user.id],
+          ['DELETE FROM classes WHERE owner=?',user.id],
+          ...['personal_documents','personal_materials','study_profiles','ai_usage','events','sessions'].map(table=>['DELETE FROM '+table+' WHERE user_id=?',user.id]),
+          ['DELETE FROM users WHERE id=?',user.id]
+        ];
+        await db.batch(statements.map(([sql,...args])=>db.prepare(sql).bind(...args)));
+        res.setHeader('Set-Cookie','edu_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0');
+        return send(200,{ok:true});
+      }
       if (url.pathname === '/api/logout') {
         (await run('DELETE FROM sessions WHERE token=?', await hashText(token)));
         res.setHeader('Set-Cookie', 'edu_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0'); return send(200, { ok: true });
