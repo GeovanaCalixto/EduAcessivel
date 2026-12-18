@@ -124,6 +124,16 @@
         statements.push(db.prepare('INSERT INTO live_context VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET content=excluded.content,created=excluded.created').bind('draft:'+l.id,l.id,body.action==='stop'?'':draft,updated));
         await db.batch(statements);return send(200,{ok:true,saved:segments.length});
       }
+      if(req.method==='POST'&&url.pathname==='/api/lesson-edit'){
+        const l=await lessonAccess(user,body.lessonId,true);
+        await run('UPDATE lessons SET title=?,description=?,content=?,question=?,answer=? WHERE id=?',field(body.title,'Título',150),field(body.description||'','Descrição',1000,0),field(body.content,'Conteúdo',50000),field(body.question||'','Atividade',2000,0),field(body.answer||'','Referência',4000,0),l.id);
+        return send(200,await state(user));
+      }
+      if(req.method==='POST'&&url.pathname==='/api/lesson-delete'){
+        const l=await lessonAccess(user,body.lessonId,true);if(body.confirmation!=='EXCLUIR')fail('Confirme a exclusão desta aula.');
+        const operations=[['UPDATE messages SET event_id=NULL WHERE event_id IN (SELECT id FROM class_schedule WHERE lesson_id=?)',l.id],['DELETE FROM attendance WHERE event_id IN (SELECT id FROM class_schedule WHERE lesson_id=?)',l.id],['DELETE FROM class_schedule WHERE lesson_id=?',l.id],['UPDATE documents SET lesson_id=NULL WHERE lesson_id=?',l.id],['UPDATE materials SET lesson_id=NULL WHERE lesson_id=?',l.id],['DELETE FROM help WHERE lesson_id=?',l.id],['DELETE FROM submissions WHERE lesson_id=?',l.id],['DELETE FROM live_context WHERE lesson_id=?',l.id],['DELETE FROM lessons WHERE id=?',l.id]];
+        await db.batch(operations.map(([sql,...args])=>db.prepare(sql).bind(...args)));return send(200,await state(user));
+      }
       if(req.method==='POST'&&url.pathname==='/api/class-edit'){
         const c=await classAccess(user,body.id,true);await run('UPDATE classes SET title=?,subject=? WHERE id=?',field(body.title,'Nome da turma',100),field(body.subject,'Disciplina',100),c.id);return send(200,await state(user));
       }
