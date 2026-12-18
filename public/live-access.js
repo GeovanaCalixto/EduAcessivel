@@ -25,7 +25,7 @@ async function sendEduHelp(lessonId,body){
  try{const result=await api('help',{lessonId,body:body||'Gostaria de ajuda com a aula.'});if(data?.user.id!==uid)return;accept(result);eduHelpDraft=null;endDictation();closeModal();
  const confirmed=`${eduCallName()}, sua dúvida foi enviada ao professor. Você pode continuar conversando comigo enquanto aguarda.`;
  page='lesson';selected=lessonId;workspaceStudyMode=false;workspaceMessage=confirmed;workspaceSources=[];render();notify('Dúvida enviada ao professor.');
- if(body){await askEdu(body);if(data?.user.id!==uid)return;workspaceMessage+='\n\n'+confirmed;render();if(typeof eduSpeakIfEnabled==='function')eduSpeakIfEnabled();}
+ if(body){await askEdu(body,{announce:false});if(data?.user.id!==uid||page!=='lesson'||selected!==lessonId)return;workspaceMessage+='\n\n'+confirmed;render();if(typeof eduSpeakIfEnabled==='function')eduSpeakIfEnabled();}
  else if(typeof eduSpeakIfEnabled==='function')eduSpeakIfEnabled();
  }catch(e){if(data?.user.id===uid){openEduHelp(body,lessonId);notify('Não consegui enviar sua dúvida: '+e.message+'. Ela continua aqui para você tentar novamente.');}}
  finally{eduHelpSending=false;}
