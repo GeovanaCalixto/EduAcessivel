@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import worker from '../dist/server/index.js';
 
 function environment(){
-  const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON;'+fs.readFileSync('drizzle/0000_cloud.sql','utf8'));
+  const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON;'+fs.readFileSync('drizzle/0000_cloud.sql','utf8')+fs.readFileSync('drizzle/0001_class_schedule.sql','utf8'));
   const DB={prepare(sql){const statement=sqlite.prepare(sql);return {args:[],bind(...args){this.args=args;return this;},async first(){return statement.get(...this.args)||null;},async all(){return {results:statement.all(...this.args)};},async run(){return statement.run(...this.args);}};},async batch(statements){sqlite.exec('BEGIN');try{const results=[];for(const s of statements)results.push(await s.run());sqlite.exec('COMMIT');return results;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
   const objects=new Map();let reads=0;
   const BUCKET={async put(key,value){objects.set(key,new Uint8Array(value));},async get(key){reads++;const v=objects.get(key);return v?{arrayBuffer:async()=>v.slice().buffer}:null;},async delete(key){objects.delete(key);}};

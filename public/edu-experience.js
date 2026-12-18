@@ -1,5 +1,6 @@
 'use strict';
 function eduControlIntent(text){
+ if(typeof eduPreferenceIntent==='function'){const expanded=eduPreferenceIntent(text);if(expanded)return expanded;}
  let n=String(text).toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/[.!?]+$/,'').replace(/,? por favor$/,'').trim();
  n=n.replace(/^(?:oi[, ]+|edu[, ]+|por favor[, ]+)+/,'').replace(/\s+/g,' ').replace(/^quero que voce /,'');
  if(/^(?:como|o que|por que|porque|explique|qual|quando|nao|não)\b/.test(n))return null;
@@ -88,6 +89,7 @@ function receiveEduSpeech(text,target){
  const control=eduControlIntent(text);if(control){runEduControl(control).catch(e=>notify(e.message));return true;}
  if(eduNavigationIntent(text)){runEduNavigation();return true;}
  if(target==='entry-chat'&&eduGuidedValue(text,true))return true;
+ if(target==='workspace-chat'&&typeof handleEduWorkspaceMessage==='function'&&handleEduWorkspaceMessage(text,true))return true;
  const input=document.getElementById(target);
  if(target==='workspace-chat'&&typeof classDraft!=='undefined'&&classDraft&&typeof classConversationAction==='function'){
   const ready=!!(classDraft.title&&classDraft.subject),action=classConversationAction(text,ready);
@@ -104,4 +106,4 @@ function receiveEduSpeech(text,target){
  return false;
 }
 function eduAccessibilityHelp(text){const n=text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(!/^(?:edu[, ]+)?(?:como|o que|para que|qual)\b/.test(n))return null;if(/contraste/.test(n))return 'O alto contraste aumenta a diferença entre o texto e o fundo. Para ativar aqui, escreva ou diga: “Edu, ativa o contraste”. Também está disponível em Acessibilidade. Como você fez uma pergunta, não alterei sua preferência.';if(/fonte|letra|tamanho do texto/.test(n))return 'Para ajustar o texto aqui, diga ou escreva “Edu, aumenta a letra” ou “aumentar a fonte em 20%”. Você também pode escolher o tamanho em Acessibilidade. Esta explicação não muda sua preferência.';return null;}
-document.addEventListener('submit',event=>{if(!['entry-chat-form','workspace-chat-form'].includes(event.target.id))return;const text=String(new FormData(event.target).get('message')||'');const control=eduControlIntent(text),help=eduAccessibilityHelp(text),navigation=eduNavigationIntent(text);if(control||help||navigation||event.target.id==='entry-chat-form'&&eduGuidedValue(text)){event.preventDefault();event.stopImmediatePropagation();if(navigation)runEduNavigation();else if(help)eduControlMessage(help);else if(control)runEduControl(control).catch(error=>notify(error.message));}},true);
+document.addEventListener('submit',event=>{if(!['entry-chat-form','workspace-chat-form'].includes(event.target.id))return;const text=String(new FormData(event.target).get('message')||'');const control=eduControlIntent(text),help=eduAccessibilityHelp(text),navigation=eduNavigationIntent(text);if(control||help||navigation||typeof handleEduWorkspaceMessage==='function'&&data&&handleEduWorkspaceMessage(text)||event.target.id==='entry-chat-form'&&eduGuidedValue(text)){event.preventDefault();event.stopImmediatePropagation();if(navigation)runEduNavigation();else if(help)eduControlMessage(help);else if(control)runEduControl(control).catch(error=>notify(error.message));}},true);

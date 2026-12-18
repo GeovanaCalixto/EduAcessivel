@@ -17,7 +17,7 @@ document.addEventListener('submit',async event=>{
   const values=Object.fromEntries(new FormData(form));
   await api('delete-account',values);
   form.reset();endDictation();stopNaturalVoice();closeModal();
-  data=null;draft={};chat=[];page='home';selected=null;step=0;authMode='register';guided=false;
+  eduTaskDraft=null;calendarDay='';calendarMonth='';data=null;draft={};chat=[];page='home';selected=null;step=0;authMode='register';guided=false;
   workspaceMessage='';workspaceSources=[];workspaceHistory=[];workspaceHistoryContext='';workspaceBusy=false;workspaceFollowLive=false;workspaceStudyMode=false;workspaceValidation='';classDraft=null;entryMessage='';welcomeStage='welcome';
   render(true);notify('Conta excluída. Você pode começar um novo cadastro com o mesmo e-mail.');
  }catch(e){error.textContent=e.message;error.hidden=false;submit.disabled=false;}

@@ -5,6 +5,17 @@
     if (typeof v !== 'string' || v.trim().length < min || v.trim().length > max) fail(`${name}: informe entre ${min} e ${max} caracteres.`);
     return v.trim();
   };
+  function scheduleInstant(day,time){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!/^\d{2}:\d{2}$/.test(time))fail('Informe uma data e um horário válidos.');
+    const parts=[...day.split('-'),...time.split(':')].map(Number),[y,m,d,h,minute]=parts;
+    if(y<2000||y>2100||h>23||minute>59)fail('Data ou horário inválido.');
+    const wanted=Date.UTC(y,m-1,d,h,minute),fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    let instant=wanted;
+    for(let i=0;i<3;i++){const p=Object.fromEntries(fmt.formatToParts(new Date(instant)).map(x=>[x.type,x.value]));instant+=wanted-Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute);}
+    const p=Object.fromEntries(fmt.formatToParts(new Date(instant)).map(x=>[x.type,x.value]));
+    if(`${p.year}-${p.month}-${p.day}`!==day||`${p.hour}:${p.minute}`!==time)fail('Data ou horário inválido.');
+    return new Date(instant).toISOString();
+  }
   const record = async (user, kind) => (await run('INSERT INTO events VALUES(?,?,?,?)', id(), user.id, kind, now()));
   const publicUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, prefs: JSON.parse(u.prefs) });
   const safeHistory=history=>Array.isArray(history)?history.slice(-6).filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string').map(m=>({role:m.role,content:m.content.slice(0,1500)})):[];
@@ -27,6 +38,7 @@
       ? (await all('SELECT * FROM classes WHERE owner=?', user.id))
       : (await all('SELECT c.id,c.owner,c.title,c.subject FROM classes c JOIN enrollments e ON c.id=e.class_id WHERE e.student=?', user.id));
     const classIds = new Set(classes.map(c => c.id));
+    const schedule=(await all('SELECT s.*,c.title AS class_title,c.subject,u.name AS teacher_name FROM class_schedule s JOIN classes c ON c.id=s.class_id JOIN users u ON u.id=c.owner ORDER BY s.starts_at')).filter(s=>classIds.has(s.class_id));
     const lessons = (await all('SELECT * FROM lessons')).filter(l => classIds.has(l.class_id) && (user.role === 'teacher' || l.status !== 'planned')).map(l => {
       const { answer, ...rest } = l; return user.role === 'teacher' ? l : rest;
     });
@@ -41,7 +53,7 @@
     const personalFiles=(await all('SELECT id,title,filename,bytes,created FROM personal_documents WHERE user_id=?',user.id)).map(m=>({...m,validation:'unvalidated'}));
     const liveContext=(await all('SELECT * FROM live_context ORDER BY created DESC LIMIT 200')).filter(c=>lessonIds.has(c.lesson_id));
     const supportSummary=user.role==='teacher'?(await all('SELECT e.class_id,u.prefs FROM enrollments e JOIN users u ON u.id=e.student')).filter(e=>classIds.has(e.class_id)).reduce((acc,e)=>{const p=JSON.parse(e.prefs);for(const key of ['contrast','large','reduced','audio','simple'])if(p[key])acc[key]=(acc[key]||0)+1;return acc;},{}):{};
-    return { version:'0.7.0-cloud',user: publicUser(user), classes, lessons, materials, files, personalMaterials, personalFiles, studyProfile, liveContext, supportSummary, entitlements:{studentPays:false,classesMax:user.role==='teacher'?3:null,storageMax:user.role==='teacher'?1024**3:null,storageUsed:(await storageUsed(user)),assistantDailyLimit:20,assistantLimitStatus:'provisional',billingEnabled:false}, help, submissions, members, events: (await all('SELECT kind,created FROM events WHERE user_id=?', user.id)), capabilities: { ai: null, localAIConfigured: false, cloudAIConfigured: !!localAI.enabled, voice: 'browser-dependent', authentication: true, persistent: true } };
+    return { version:'0.8.0-cloud',user: publicUser(user), classes, lessons, schedule, materials, files, personalMaterials, personalFiles, studyProfile, liveContext, supportSummary, entitlements:{studentPays:false,classesMax:user.role==='teacher'?3:null,storageMax:user.role==='teacher'?1024**3:null,storageUsed:(await storageUsed(user)),assistantDailyLimit:20,assistantLimitStatus:'provisional',billingEnabled:false}, help, submissions, members, events: (await all('SELECT kind,created FROM events WHERE user_id=?', user.id)), capabilities: { ai: null, localAIConfigured: false, cloudAIConfigured: !!localAI.enabled, voice: 'browser-dependent', authentication: true, persistent: true } };
   }
   async function handle(req,res){
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -115,6 +127,7 @@
           ['DELETE FROM documents WHERE class_id IN ('+ownedClasses+')',user.id],
           ['DELETE FROM enrollments WHERE student=? OR class_id IN ('+ownedClasses+')',user.id,user.id],
           ['DELETE FROM creation_requests WHERE owner=?',user.id],
+          ['DELETE FROM class_schedule WHERE class_id IN ('+ownedClasses+')',user.id],
           ['DELETE FROM lessons WHERE class_id IN ('+ownedClasses+')',user.id],
           ['DELETE FROM classes WHERE owner=?',user.id],
           ...['personal_documents','personal_materials','study_profiles','ai_usage','events','sessions'].map(table=>['DELETE FROM '+table+' WHERE user_id=?',user.id]),
@@ -123,6 +136,29 @@
         await db.batch(statements.map(([sql,...args])=>db.prepare(sql).bind(...args)));
         res.setHeader('Set-Cookie','edu_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0');
         return send(200,{ok:true});
+      }
+      if(url.pathname==='/api/schedule-save'){
+        if(user.role!=='teacher')fail('Somente professores podem agendar aulas.',403);
+        const existing=body.id?await get('SELECT * FROM class_schedule WHERE id=?',body.id):null;
+        if(body.id&&!existing)fail('Agendamento não encontrado.',404);
+        if(existing)await classAccess(user,existing.class_id,true);
+        const classId=field(body.classId||existing?.class_id,'Turma',100);await classAccess(user,classId,true);
+        if(body.lessonId){const lesson=await lessonAccess(user,body.lessonId,true);if(lesson.class_id!==classId)fail('A aula deve pertencer à turma escolhida.');}
+        const start=scheduleInstant(field(body.date,'Data',10),field(body.time,'Horário',5)),duration=Number(body.duration??60);
+        if(!Number.isInteger(duration)||duration<15||duration>480)fail('A duração deve ser de 15 a 480 minutos.');
+        const end=new Date(Date.parse(start)+duration*60000).toISOString(),title=field(body.title,'Título',150);
+        if(existing)await run('UPDATE class_schedule SET class_id=?,lesson_id=?,title=?,starts_at=?,ends_at=? WHERE id=?',classId,body.lessonId||null,title,start,end,existing.id);
+        else{
+          const key=body.requestId?field(body.requestId,'Identificador',100):id(),previous=await get('SELECT * FROM class_schedule WHERE id=?',key);
+          if(previous)await classAccess(user,previous.class_id,true);
+          else await run('INSERT OR IGNORE INTO class_schedule VALUES(?,?,?,?,?,?,?)',key,classId,body.lessonId||null,title,start,end,now());
+        }
+        return send(200,await state(await get('SELECT * FROM users WHERE id=?',user.id)));
+      }
+      if(url.pathname==='/api/schedule-delete'){
+        const event=await get('SELECT * FROM class_schedule WHERE id=?',body.id);if(!event)fail('Agendamento não encontrado.',404);
+        await classAccess(user,event.class_id,true);if(body.confirmation!=='CANCELAR')fail('Confirme o cancelamento do agendamento.');
+        await run('DELETE FROM class_schedule WHERE id=?',event.id);return send(200,await state(await get('SELECT * FROM users WHERE id=?',user.id)));
       }
       if (url.pathname === '/api/logout') {
         (await run('DELETE FROM sessions WHERE token=?', await hashText(token)));
@@ -150,7 +186,7 @@
         const title=field(body.title,'Título',150),content=field(body.content,'Texto',100000);(await storageCheck(user,Buffer.byteLength(content)));(await run('INSERT INTO personal_materials VALUES(?,?,?,?,?)',id(),user.id,title,content,now()));
       } else if (url.pathname === '/api/preferences') {
         const p = body.preferences || {};
-        const clean = { scale: (Number.isFinite(p.scale) && p.scale>=1 && p.scale<=2) ? p.scale : 1, contrast: !!p.contrast, reduced: !!p.reduced, audio: !!p.audio, large: !!p.large, simple: !!p.simple, mascot: ['young','growing','mature','hidden'].includes(p.mascot) ? p.mascot : 'growing', rewards: p.rewards !== false };
+        const clean = { scale: (Number.isFinite(p.scale) && p.scale>=1 && p.scale<=2) ? p.scale : 1, contrast: !!p.contrast, reduced: !!p.reduced, audio: !!p.audio, mascotStage:['child','teen','young','adult'].includes(p.mascotStage)?p.mascotStage:null, large: !!p.large, simple: !!p.simple, mascot: ['young','growing','mature','hidden'].includes(p.mascot) ? p.mascot : 'growing', rewards: p.rewards !== false };
         (await run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify(clean), user.id)); (await record(user, 'preferences'));
       } else if(url.pathname==='/api/pdf-upload'){
         (await classAccess(user,body.classId,true));if(body.lessonId){const l=(await lessonAccess(user,body.lessonId,true));if(l.class_id!==body.classId)fail('Selecione uma aula da mesma turma.');}
