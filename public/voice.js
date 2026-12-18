@@ -14,21 +14,21 @@ function preferredVoice(voices){
  };
  return portuguese.sort((a,b)=>score(b)-score(a))[0]||null;
 }
-async function speakNatural(text){if(typeof eduLiveCapture!=='undefined'&&eduLiveCapture){notify('Pause a transcrição antes de ouvir o Edu, para que a voz do aplicativo não seja transcrita como fala do professor.');return;}
+async function speakNatural(text,{interrupt=true,onEnd=()=>{}}={}){text=typeof eduPlainSpeech==='function'?eduPlainSpeech(text):text;if(typeof eduLiveCapture!=='undefined'&&eduLiveCapture){notify('Pause a transcrição antes de ouvir o Edu, para que a voz do aplicativo não seja transcrita como fala do professor.');return;}
  const engine=window.speechSynthesis;
  if(!engine){notify('Leitura em áudio indisponível neste navegador. O texto e seus recursos assistivos continuam disponíveis.');return;}
- const request=++voiceRequest;engine.cancel();
+ const request=++voiceRequest;if(interrupt)engine.cancel();
  let voices=engine.getVoices();
  if(!voices.length){await new Promise(resolve=>{const done=()=>{engine.removeEventListener('voiceschanged',done);clearTimeout(timer);resolve();};const timer=setTimeout(done,700);engine.addEventListener('voiceschanged',done,{once:true});});voices=engine.getVoices();}
  if(request!==voiceRequest)return;
  const voice=preferredVoice(voices);const utterance=new SpeechSynthesisUtterance(text);utterance.lang='pt-BR';utterance.rate=.94;utterance.pitch=1;
  if(voice)utterance.voice=voice;
  const setTalking=active=>{document.querySelectorAll('.onboard-character').forEach(el=>el.classList.toggle('is-speaking',active));};
- utterance.onstart=()=>setTalking(true);utterance.onend=()=>setTalking(false);
- utterance.onerror=e=>{setTalking(false);if(!['canceled','interrupted'].includes(e.error))notify('A leitura não pôde ser concluída. O conteúdo continua disponível em texto.');};
+ utterance.onstart=()=>setTalking(true);utterance.onend=()=>{setTalking(false);onEnd();};
+ utterance.onerror=e=>{setTalking(false);onEnd();if(!['canceled','interrupted'].includes(e.error))notify('A leitura não pôde ser concluída. O conteúdo continua disponível em texto.');};
  engine.speak(utterance);
 }
-function stopNaturalVoice(){voiceRequest++;window.speechSynthesis?.cancel();document.querySelectorAll('.onboard-character').forEach(el=>el.classList.remove('is-speaking'));}
+function stopNaturalVoice(){if(typeof eduLiveAudio!=='undefined')eduLiveAudio=null;voiceRequest++;window.speechSynthesis?.cancel();document.querySelectorAll('.onboard-character').forEach(el=>el.classList.remove('is-speaking'));}
 document.addEventListener('click',e=>{
  const control=e.target.closest('[data-action]');if(!control)return;
  if(control.dataset.action==='voice-settings'){
