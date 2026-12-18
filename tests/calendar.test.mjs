@@ -19,7 +19,7 @@ test('Calendário vincula turmas, permite só ao responsável alterar e preserva
  let r=await t1('schedule-save',payload);assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.schedule[0].starts_at,'2026-12-18T02:30:00.000Z');assert.equal(r.data.schedule[0].ends_at,'2026-12-18T04:00:00.000Z');
  assert.equal((await t1('schedule-save',payload)).data.schedule.length,1);
  assert.equal((await t2('schedule-save',{...payload,classId:b.id,lessonId:'',requestId:'event-b'})).status,200);
- r=await student('state');assert.equal(r.data.schedule.length,2);assert.equal(r.data.lessons.length,0);assert.equal((await other('state')).data.schedule.length,0);
+ r=await student('state');assert.equal(r.data.schedule.length,2);assert.equal(r.data.lessons.length,2);assert.equal((await other('state')).data.schedule.length,0);
  assert.equal((await student('schedule-save',payload)).status,403);
  assert.equal((await t2('schedule-save',{...payload,id:'event-a'})).status,403);
  assert.equal((await t1('schedule-save',{...payload,lessonId:'not-owned',requestId:'bad-lesson'})).status,404);

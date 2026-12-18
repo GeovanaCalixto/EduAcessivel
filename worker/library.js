@@ -13,7 +13,7 @@
   }
   async function librarySources(user,classId,{lessonId='',documentId=''}={}){
     await classAccess(user,classId);if(lessonId){const lesson=await lessonAccess(user,lessonId);if(lesson.class_id!==classId)fail('A aula deve pertencer à turma escolhida.');}
-    const lessons=await all('SELECT id,status FROM lessons WHERE class_id=?',classId),allowed=new Set(lessons.filter(l=>user.role==='teacher'||l.status!=='planned').map(l=>l.id));
+    const lessons=await all('SELECT id,status FROM lessons WHERE class_id=?',classId),scheduled=await all('SELECT lesson_id FROM class_schedule WHERE class_id=?',classId),allowed=new Set(lessons.filter(l=>user.role==='teacher'||l.status!=='planned'||scheduled.some(e=>e.lesson_id===l.id)).map(l=>l.id));
     const visible=item=>(!item.lesson_id||allowed.has(item.lesson_id))&&(!lessonId||!item.lesson_id||item.lesson_id===lessonId);
     const texts=(await all('SELECT * FROM materials WHERE class_id=?',classId)).filter(m=>visible(m)&&(user.role==='teacher'||m.authorized===1));
     const files=(await all('SELECT * FROM documents WHERE class_id=?',classId)).filter(f=>visible(f)&&(!documentId||f.id===documentId));

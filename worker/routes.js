@@ -30,7 +30,7 @@
     const l = (await get('SELECT * FROM lessons WHERE id=?', lessonId));
     if (!l) fail('Aula não encontrada.', 404);
     (await classAccess(user, l.class_id, write));
-    if (!write && user.role === 'student' && l.status === 'planned') fail('Esta aula ainda não foi disponibilizada.', 403);
+    if (!write && user.role === 'student' && l.status === 'planned' && !await get('SELECT 1 FROM class_schedule WHERE lesson_id=?',l.id)) fail('Esta aula ainda não foi disponibilizada.', 403);
     return l;
   }
   async function state(user) {
@@ -39,7 +39,7 @@
       : (await all('SELECT c.id,c.owner,c.title,c.subject FROM classes c JOIN enrollments e ON c.id=e.class_id WHERE e.student=?', user.id));
     const classIds = new Set(classes.map(c => c.id));
     const schedule=(await all('SELECT s.*,c.title AS class_title,c.subject,u.name AS teacher_name FROM class_schedule s JOIN classes c ON c.id=s.class_id JOIN users u ON u.id=c.owner ORDER BY s.starts_at')).filter(s=>classIds.has(s.class_id));
-    const lessons = (await all('SELECT * FROM lessons')).filter(l => classIds.has(l.class_id) && (user.role === 'teacher' || l.status !== 'planned')).map(l => {
+    const lessons = (await all('SELECT * FROM lessons')).filter(l => classIds.has(l.class_id) && (user.role === 'teacher' || l.status !== 'planned' || schedule.some(e=>e.lesson_id===l.id))).map(l => {
       const { answer, ...rest } = l; return user.role === 'teacher' ? l : rest;
     });
     const lessonIds = new Set(lessons.map(l => l.id));
@@ -126,7 +126,7 @@
       }
       if(req.method==='POST'&&url.pathname==='/api/lesson-edit'){
         const l=await lessonAccess(user,body.lessonId,true);
-        await run('UPDATE lessons SET title=?,description=?,content=?,question=?,answer=? WHERE id=?',field(body.title,'Título',150),field(body.description||'','Descrição',1000,0),field(body.content,'Conteúdo',50000),field(body.question||'','Atividade',2000,0),field(body.answer||'','Referência',4000,0),l.id);
+        await run('UPDATE lessons SET title=?,description=?,content=?,question=?,answer=? WHERE id=?',field(body.title,'Título',150),field(body.description||'','Descrição',1000,0),field(body.content||'','Conteúdo',50000,0),field(body.question||'','Atividade',2000,0),field(body.answer||'','Referência',4000,0),l.id);
         return send(200,await state(user));
       }
       if(req.method==='POST'&&url.pathname==='/api/lesson-delete'){
@@ -198,21 +198,27 @@
         res.setHeader('Set-Cookie','edu_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0');
         return send(200,{ok:true});
       }
+      if(req.method==='POST'&&url.pathname==='/api/schedule-open'){
+        const event=await get('SELECT * FROM class_schedule WHERE id=?',field(body.id,'Agendamento',100));if(!event)fail('Aula agendada não encontrada.',404);await classAccess(user,event.class_id);
+        if(!event.lesson_id){const matching=await all('SELECT id FROM lessons WHERE class_id=? AND title=?',event.class_id,event.title);const lessonId=matching.length===1?matching[0].id:'scheduled:'+event.id;await db.batch([db.prepare('INSERT OR IGNORE INTO lessons VALUES(?,?,?,?,?,?,?,?)').bind(lessonId,event.class_id,event.title,'','','planned','',''),db.prepare('UPDATE class_schedule SET lesson_id=? WHERE id=? AND lesson_id IS NULL').bind(lessonId,event.id)]);}
+        return send(200,await state(user));
+      }
+
       if(url.pathname==='/api/schedule-save'){
         if(user.role!=='teacher')fail('Somente professores podem agendar aulas.',403);
         const existing=body.id?await get('SELECT * FROM class_schedule WHERE id=?',body.id):null;
         if(body.id&&!existing)fail('Agendamento não encontrado.',404);
         if(existing)await classAccess(user,existing.class_id,true);
         const classId=field(body.classId||existing?.class_id,'Turma',100);await classAccess(user,classId,true);
-        if(body.lessonId){const lesson=await lessonAccess(user,body.lessonId,true);if(lesson.class_id!==classId)fail('A aula deve pertencer à turma escolhida.');}
+        const requestedLesson=body.lessonId||existing?.lesson_id||'';if(requestedLesson){const lesson=await lessonAccess(user,requestedLesson,true);if(lesson.class_id!==classId)fail('A aula deve pertencer à turma escolhida.');}
         const start=scheduleInstant(field(body.date,'Data',10),field(body.time,'Horário',5)),duration=Number(body.duration??60);
         if(!Number.isInteger(duration)||duration<15||duration>480)fail('A duração deve ser de 15 a 480 minutos.');
         const end=new Date(Date.parse(start)+duration*60000).toISOString(),title=field(body.title,'Título',150);
-        if(existing)await run('UPDATE class_schedule SET class_id=?,lesson_id=?,title=?,starts_at=?,ends_at=? WHERE id=?',classId,body.lessonId||null,title,start,end,existing.id);
+        if(existing){const lessonId=requestedLesson||'scheduled:'+existing.id,statements=[];if(!requestedLesson)statements.push(db.prepare('INSERT OR IGNORE INTO lessons VALUES(?,?,?,?,?,?,?,?)').bind(lessonId,classId,title,field(body.description||'','Descrição',1000,0),'','planned','',''));statements.push(db.prepare('UPDATE class_schedule SET class_id=?,lesson_id=?,title=?,starts_at=?,ends_at=? WHERE id=?').bind(classId,lessonId,title,start,end,existing.id));await db.batch(statements);}
         else{
           const key=body.requestId?field(body.requestId,'Identificador',100):id(),previous=await get('SELECT * FROM class_schedule WHERE id=?',key);
           if(previous)await classAccess(user,previous.class_id,true);
-          else await run('INSERT OR IGNORE INTO class_schedule VALUES(?,?,?,?,?,?,?)',key,classId,body.lessonId||null,title,start,end,now());
+          else{const lessonId=requestedLesson||'scheduled:'+key,statements=[];if(!requestedLesson)statements.push(db.prepare('INSERT OR IGNORE INTO lessons VALUES(?,?,?,?,?,?,?,?)').bind(lessonId,classId,title,field(body.description||'','Descrição',1000,0),'','planned','',''));statements.push(db.prepare('INSERT OR IGNORE INTO class_schedule VALUES(?,?,?,?,?,?,?)').bind(key,classId,lessonId,title,start,end,now()));await db.batch(statements);}
         }
         return send(200,await state(await get('SELECT * FROM users WHERE id=?',user.id)));
       }
@@ -279,7 +285,7 @@
         const bytes=Buffer.from(body.base64,'base64');if(bytes.length>5*1024*1024)fail('O PDF deve ter até 5 MB.',413);if(bytes.subarray(0,5).toString()!=='%PDF-')fail('O arquivo deve ser um PDF.');
         (await storageCheck(user,bytes.length));
         const filename=field(body.filename,'Nome do arquivo',200).replace(/[\r\n\\/]/g,'_');
-        const documentId=id();await run('INSERT INTO documents VALUES(?,?,?,?,?,?,?,?)',documentId,body.classId,body.lessonId||null,field(body.title,'Título',150),filename,bytes.length,bytes,new Date().toISOString());await savePdfText(documentId,bytes,supplement);
+        const documentId=body.requestId?'upload:'+user.id+':'+field(body.requestId,'Identificador',100):id();const previous=await get('SELECT * FROM documents WHERE id=?',documentId);if(previous){if(previous.class_id!==body.classId||previous.lesson_id!==(body.lessonId||null))fail('O anexo já foi salvo em outra aula.',409);return send(200,await state(user));}await run('INSERT INTO documents VALUES(?,?,?,?,?,?,?,?)',documentId,body.classId,body.lessonId||null,field(body.title,'Título',150),filename,bytes.length,bytes,new Date().toISOString());await savePdfText(documentId,bytes,supplement);
       } else if (url.pathname === '/api/classes') {
         if (user.role !== 'teacher') fail('Somente professores podem criar turmas.', 403);
         const requestId = body.requestId ? field(body.requestId, 'Identificador da solicitação', 80) : null;
