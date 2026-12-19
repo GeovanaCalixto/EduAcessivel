@@ -45,7 +45,7 @@ test('Envio do chat aplica a preferência antes de qualquer resposta da IA',asyn
   let listener,called=0,applied=0,prevented=false,stopped=false;
   const c=vm.createContext({data:role?{user:{role}}:null,prefs:{scale:1,contrast:false},workspaceSources:[],document:{addEventListener:(type,fn,capture)=>{if(type==='submit'&&capture)listener=fn;},querySelector:()=>null},FormData:class{get(){return 'ative o modo de alto contraste';}},stash(){},applyPrefs(){applied++;},render(){},notify(){},api:async(route,body)=>{called++;assert.equal(route,'preferences');return {user:{role,prefs:body.preferences}};},accept:result=>{c.data=result;c.prefs=result.user.prefs;applied++;}});
   vm.runInContext(fs.readFileSync('public/assistant-controls.js','utf8')+'\n'+fs.readFileSync('public/edu-experience.js','utf8'),c);
-  listener({target:{id:role?'workspace-chat-form':'entry-chat-form'},preventDefault(){prevented=true;},stopImmediatePropagation(){stopped=true;}});
+  listener({target:{id:role?'workspace-chat-form':'entry-chat-form',getAttribute:()=>role?'workspace-chat-form':'entry-chat-form'},preventDefault(){prevented=true;},stopImmediatePropagation(){stopped=true;}});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(c.prefs.contrast,true,role||'login');assert.equal(prevented,true);assert.equal(stopped,true);assert.equal(applied,1);assert.equal(called,role?1:0);
  }

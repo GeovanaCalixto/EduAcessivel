@@ -45,7 +45,7 @@ test('Voltar à conversa navega por texto e voz, sem confundir perguntas nem sal
  c.beginClassConversation();c.handleClassMessage('Turma teste');c.page='preferences';
  c.FormData=class{get(){return 'voltar à conversa principal';}};
  const capture=listeners.find(l=>l.type==='submit'&&l.capture).fn;let stopped=false;
- capture({target:{id:'workspace-chat-form'},preventDefault(){},stopImmediatePropagation(){stopped=true;}});
+ capture({target:{id:'workspace-chat-form',getAttribute:()=>'workspace-chat-form'},preventDefault(){},stopImmediatePropagation(){stopped=true;}});
  assert.equal(c.page,'home');assert.equal(stopped,true);assert.equal(draft().title,'Turma teste');assert.equal(calls.length,0);
 });
 test('Enviar uma pergunta já ditada não confirma a turma',()=>{

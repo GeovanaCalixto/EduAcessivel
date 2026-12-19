@@ -71,6 +71,7 @@ function queueEduLiveAudio(feed){
  const drain=()=>{if(eduLiveAudio!==a||a.busy||!a.queue.length||workspaceBusy||window.speechSynthesis?.speaking)return;a.busy=true;speakNatural(a.queue.shift(),{interrupt:false,onEnd:()=>{a.busy=false;drain();}});};drain();
 }
 function handleEduLiveAccess(text,{speech=false}={}){
+ if(typeof eduClassManageCommand==='function'&&eduClassManageCommand(text))return true;
  if(typeof handleEduTeacherReply==='function'&&handleEduTeacherReply(text,{speech}))return true;
  if(eduHelpDraft&&data?.user.id===eduHelpDraft.uid&&document.getElementById('help-body')&&/^(?:enviar|envie|pode enviar)[.!?]*$/i.test(text.trim()))return receiveEduHelpSpeech(text);
  if(!data)return false;const n=eduCommandText(text).replace(/[.!?]+$/,'').trim();

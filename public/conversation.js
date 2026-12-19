@@ -29,7 +29,7 @@ document.addEventListener('click',e=>{const control=e.target.closest('[data-acti
  if(action==='entry-continue')startEntry('register');if(action==='entry-existing')startEntry('login');if(action==='entry-direct')startEntry(authMode,true);
  if(action==='entry-back'){stash();welcomeStage='welcome';entryMessage='';stopNaturalVoice();render();focusEntry();}
 });
-document.addEventListener('submit',e=>{if(e.target.id!=='entry-chat-form')return;e.preventDefault();const message=String(new FormData(e.target).get('message')||'').trim();const intent=entryIntent(message);
+document.addEventListener('submit',e=>{if(e.target.getAttribute('id')!=='entry-chat-form')return;e.preventDefault();const message=String(new FormData(e.target).get('message')||'').trim();const intent=entryIntent(message);
  // Respostas guiadas por regras. A mensagem não é enviada a um modelo nem salva no servidor.
  if(intent==='login'||intent==='register'){startEntry(intent);return;}
  if(intent==='audio'){if(!entryModes.audio)setEntryAudio();else speak(entryInstruction());return;}

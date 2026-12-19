@@ -8,7 +8,7 @@ import worker from '../netlify/generated/worker.mjs';
 
 test('Tela de exclusão exige confirmação e volta ao início depois do sucesso',async()=>{
  let submitHandler,modal='',calls=0,renders=0,stops=0;
- const submit={disabled:false},error={hidden:true},form={id:'delete-account-form',querySelector:s=>s==='[type=submit]'?submit:error,reportValidity:()=>true,reset(){}};
+ const submit={disabled:false},error={hidden:true},form={id:'delete-account-form',getAttribute:()=>'delete-account-form',querySelector:s=>s==='[type=submit]'?submit:error,reportValidity:()=>true,reset(){}};
  const c=vm.createContext({document:{addEventListener:(type,fn)=>{if(type==='submit')submitHandler=fn;}},data:{user:{email:'teste@example.test',role:'teacher'}},button:()=>'<button>Excluir minha conta</button>',esc:s=>s,endDictation(){stops++;},stopNaturalVoice(){},openModal:(title,body)=>{modal=body;},closeModal(){},FormData:class{*[Symbol.iterator](){yield ['password','account-test-123'];yield ['confirmation','EXCLUIR'];}},api:async(route,body)=>{calls++;assert.equal(route,'delete-account');assert.equal(body.confirmation,'EXCLUIR');return {ok:true};},render(){renders++;},notify(){}});
  for(const key of ['mailboxOwner','mailboxUnread','mailboxLatest','mailboxMessageId','attendanceEventId','eduTaskDraft','calendarDay','calendarMonth','draft','chat','page','selected','step','authMode','guided','workspaceMessage','workspaceSources','workspaceHistory','workspaceHistoryContext','workspaceBusy','workspaceFollowLive','workspaceStudyMode','workspaceValidation','classDraft','entryMessage','welcomeStage'])c[key]=null;
  vm.runInContext(fs.readFileSync('public/account.js','utf8'),c);

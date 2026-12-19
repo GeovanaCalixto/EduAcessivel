@@ -119,19 +119,19 @@ document.addEventListener('submit',async e=>{
  const f=e.target;if(!f.matches('#auth-form,#modal-form,#preferences-form,#assistant-form,.activity-form'))return;e.preventDefault();
  const values=Object.fromEntries(new FormData(f));const submit=f.querySelector('[type=submit]');if(submit?.disabled)return;if(submit)submit.disabled=true;
  try{
-  if(f.id==='auth-form'){
+  if(f.getAttribute('id')==='auth-form'){
    stash();if(guided&&step<(authMode==='register'?3:1)){step++;render();$('#auth-form input,#auth-form select')?.focus();if(entryModes.audio)speak(entryInstruction());return;}
    const currentPrefs={...prefs};const result=await api(authMode==='register'?'register':'login',authMode==='register'?{...draft,...values,role:values.role||draft.role||'student'}:{email:values.email||draft.email,password:values.password});
    f.reset();draft={};step=0;accept(result);
    if(authMode==='register'){try{accept(await api('preferences',{preferences:currentPrefs}));}catch{notify('Conta criada. Não foi possível salvar seus apoios; configure-os em Do seu jeito.');}}
    page='home';render(true);notify('Seu espaço está pronto. Bem-vindo!');
   }
-  if(f.id==='modal-form'){const route=f.dataset.route||modalKind;if(!route)throw Error('Não consegui identificar esta operação. Reabra a janela para salvar suas alterações.');if(route==='materials')values.authorized=!!values.authorized;const messages={'class-edit':'Alterações da turma salvas.','class-delete':'Turma excluída.','classes':'Turma criada.','lesson-edit':'Alterações da aula salvas.','lesson-delete':'Aula excluída.','lessons':'Aula criada.','help':'Pedido enviado ao professor.'};await mutate(route,values,messages[route]||'Informações salvas.');closeModal();}
-  if(f.id==='preferences-form'){
+  if(f.getAttribute('id')==='modal-form'){const route=f.dataset.route||modalKind;if(!route)throw Error('Não consegui identificar esta operação. Reabra a janela para salvar suas alterações.');if(route==='materials')values.authorized=!!values.authorized;const messages={'class-edit':'Alterações da turma salvas.','class-delete':'Turma excluída.','classes':'Turma criada.','lesson-edit':'Alterações da aula salvas.','lesson-delete':'Aula excluída.','lessons':'Aula criada.','help':'Pedido enviado ao professor.'};await mutate(route,values,messages[route]||'Informações salvas.');closeModal();}
+  if(f.getAttribute('id')==='preferences-form'){
    const next={...defaults,...values,scale:Number(values.scale)};for(const k of ['contrast','reduced','audio','large','simple','rewards'])next[k]=!!values[k];
    if(data)accept(await api('preferences',{preferences:next}));else prefs=next;applyPrefs();closeModal();render();notify('Seus apoios foram salvos.');
   }
-  if(f.id==='assistant-form'){
+  if(f.getAttribute('id')==='assistant-form'){
    const question=values.question;const r=await api('assistant',{lessonId:selected,question});chat.push({mine:true,text:question},{text:r.message,passages:r.passages});
    const current=await api('state');accept(current);render();$('#question')?.focus();const log=$('#chat-log');if(log)log.scrollTop=log.scrollHeight;if(prefs.audio)speak([r.message,...r.passages.map(p=>p.text)].join(' '));
   }
