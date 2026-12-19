@@ -144,6 +144,12 @@
         await db.batch(operations.map(([sql,...args])=>db.prepare(sql).bind(...args)));return send(200,await state(user));
       }
 
+      if(req.method==='GET'&&url.pathname==='/api/messages-feed'){
+        const messages=await all('SELECT m.*,c.title AS class_title,s.name AS sender_name,r.name AS recipient_name FROM messages m JOIN classes c ON c.id=m.class_id JOIN users s ON s.id=m.sender JOIN users r ON r.id=m.recipient WHERE m.sender=? OR m.recipient=? ORDER BY m.created DESC,m.id DESC',user.id,user.id);
+        const help=await all('SELECT h.*,u.name AS student_name FROM help h JOIN users u ON u.id=h.student JOIN lessons l ON l.id=h.lesson_id JOIN classes c ON c.id=l.class_id WHERE c.owner=? OR h.student=? ORDER BY h.created DESC,h.id DESC',user.id,user.id);
+        const unread=messages.filter(m=>m.recipient===user.id&&!m.read_at);
+        return send(200,{userId:user.id,messages,help,unread:unread.length,latestId:unread[0]?.id||''});
+      }
       if(req.method==='GET'&&url.pathname==='/api/message-status'){const unread=(await get('SELECT count(*) AS n FROM messages WHERE recipient=? AND read_at IS NULL',user.id)).n;const latest=await get('SELECT id FROM messages WHERE recipient=? AND read_at IS NULL ORDER BY created DESC LIMIT 1',user.id);return send(200,{unread,latestId:latest?.id||''});}
       if (req.method === 'GET' && ['/api/ai-status','/api/local-ai-status'].includes(url.pathname)) return send(200, await localAI.status());
       if(req.method==='GET'&&url.pathname.startsWith('/api/personal-files/')){const f=(await get('SELECT * FROM personal_documents WHERE id=? AND user_id=?',url.pathname.split('/').pop(),user.id));if(!f)fail('Arquivo pessoal indisponível.',404);res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':f.bytes,'Content-Disposition':`attachment; filename="material.pdf"; filename*=UTF-8''${encodeURIComponent(f.filename)}`,'Cache-Control':'no-store'});return res.end(Buffer.from(f.content));}

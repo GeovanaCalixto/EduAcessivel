@@ -45,9 +45,9 @@ async function sendEduHelp(lessonId,body){
 }
 function paintEduHelp(){
  if(!data)return;if(eduHelpOwner!==data.user.id){eduHelpOwner=data.user.id;eduHelpSeen=new Set();}
- const pending=(data.help||[]).filter(h=>h.status!=='answered');
+ const unanswered=(data.help||[]).filter(h=>h.status!=='answered'),pending=unanswered.filter(h=>h.status==='sent');
  const panel=document.getElementById('live-help-inbox');
- if(panel&&data.user.role==='teacher'){const rows=pending.filter(h=>h.lesson_id===selected),markup=rows.length?rows.map(helpItem).join(''):'<p>Nenhuma dúvida pendente nesta aula.</p>';if(panel.innerHTML!==markup)panel.innerHTML=markup;}
+ if(panel&&data.user.role==='teacher'){const rows=unanswered.filter(h=>h.lesson_id===selected),markup=rows.length?rows.map(helpItem).join(''):'<p>Nenhuma dúvida pendente nesta aula.</p>';if(panel.innerHTML!==markup)panel.innerHTML=markup;}
  let alert=document.getElementById('edu-help-alert');
  if(data.user.role==='teacher'&&pending.length){if(!alert){alert=document.createElement('div');alert.id='edu-help-alert';alert.className='notice';alert.setAttribute('role','status');document.querySelector('.conversation-header')?.after(alert);}if(alert){alert.innerHTML=`<button class="btn ghost" data-action="go-help">${pending.length} pedido(s) de ajuda pendente(s)</button>`;}}
  else alert?.remove();

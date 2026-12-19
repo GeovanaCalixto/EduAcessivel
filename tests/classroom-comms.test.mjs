@@ -16,6 +16,8 @@ test('Presença só é validada pelo professor; mensagens ficam entre os partici
  const message={classId:a.id,eventId:'event-a',recipient:ids[0],message:'Estava presente. Pode verificar minha falta?',requestId:'message-one'};
  assert.equal((await student('messages-send',message)).status,200);assert.equal((await student('messages-send',message)).status,200);assert.equal((await teacher('state')).data.messages.length,1);
  assert.equal((await teacher('message-status')).data.unread,1);assert.equal((await teacher('message-status')).data.unread,1);assert.equal((await student('state')).data.attendance[0].status,'absent');
+ const feed=(await teacher('messages-feed')).data;assert.equal(feed.userId,ids[0]);assert.equal(feed.messages.length,1);assert.equal(feed.messages[0].body,message.message);assert.equal(feed.messages[0].read_at,null);assert.equal(feed.unread,1);
+ for(const actor of [otherTeacher,peer,outsider])assert.equal((await actor('messages-feed')).data.messages.length,0);
  for(const actor of [otherTeacher,peer,outsider]){assert.equal((await actor('state')).data.messages.length,0);assert.equal((await actor('messages-read',{id:'message-one'})).status,403);}
  assert.equal((await student('messages-read',{id:'message-one'})).status,403);
  assert.equal((await teacher('messages-read',{id:'message-one'})).status,200);assert.equal((await teacher('message-status')).data.unread,0);
