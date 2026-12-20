@@ -10,7 +10,7 @@ function eduParseDay(text,today=eduLocalDay()){
  if(!day){m=/\b(\d{1,2})[\/](\d{1,2})(?:[\/](\d{4}))?\b/.exec(n);if(m)day=`${m[3]||today.slice(0,4)}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;}
  if(!day)return '';const d=new Date(day+'T12:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===day?day:'';
 }
-function eduParseTime(text){const n=eduCommandText(text),m=/(?:\bas\s+|\bhorario\s+)?\b(\d{1,2})(?::(\d{2})|h(?:\s*(\d{2}))?\b)/.exec(n)||/\b(?:as|para|pra)\s+(\d{1,2})(?:\s+horas)?\b/.exec(n)||/\b(\d{1,2})\s+horas\b/.exec(n);if(!m)return '';const h=Number(m[1]),minute=Number(m[2]||m[3]||0);return h<24&&minute<60?String(h).padStart(2,'0')+':'+String(minute).padStart(2,'0'):'';}
+function eduParseTime(text){if(typeof eduSpokenTime==='function')return eduSpokenTime(text);const n=eduCommandText(text),m=/(?:\bas\s+|\bhorario\s+)?\b(\d{1,2})(?::(\d{2})|h(?:\s*(\d{2}))?\b)/.exec(n)||/\b(?:as|para|pra)\s+(\d{1,2})(?:\s+horas)?\b/.exec(n)||/\b(\d{1,2})\s+horas\b/.exec(n);if(!m)return '';const h=Number(m[1]),minute=Number(m[2]||m[3]||0);return h<24&&minute<60?String(h).padStart(2,'0')+':'+String(minute).padStart(2,'0'):'';}
 function eduSpeakIfEnabled(){const element=document.querySelector('.edu-response'),text=element?.innerText||element?.textContent,live=document.querySelector('#announcer');if(live&&text)live.textContent=text;if(prefs.audio&&text){if(typeof endDictation==='function')endDictation();speak(text);}}
 function calendarSummary(day){const events=(data.schedule||[]).filter(e=>eduLocalDay(e.starts_at)===day);return `## ${eduDayLabel(day)}\n\n`+(events.length?events.map(e=>`- ${eduTime(e.starts_at)} às ${eduTime(e.ends_at)} — ${e.title}. Turma: ${e.class_title}. Professor: ${e.teacher_name}. ${typeof eduAttendanceText==='function'?eduAttendanceText(e):''}`).join('\n'):'Nenhuma aula agendada para este dia.');}
 async function showEduCalendar(text=''){
@@ -32,3 +32,4 @@ document.addEventListener('click',event=>{const b=event.target.closest('[data-ac
  if(a==='calendar-next'||a==='calendar-prev'){const [y,m]=(calendarMonth||eduLocalDay().slice(0,7)).split('-').map(Number),d=new Date(Date.UTC(y,m-1+(a==='calendar-next'?1:-1),1));calendarMonth=d.toISOString().slice(0,7);calendarDay=calendarMonth+'-01';workspaceMessage=calendarSummary(calendarDay);render();}
  if(a==='calendar-edit'||a==='calendar-remove'){const e=(data.schedule||[]).find(x=>x.id===b.dataset.id);if(e)beginEduTask(a==='calendar-edit'?'schedule':'schedule-delete','',e);}
 });
+

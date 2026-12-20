@@ -51,19 +51,30 @@ async function runEduControl(control){
  if(data)accept(await api('preferences',{preferences:next}));else{prefs=next;applyPrefs();}
  eduControlMessage(control.message||'Pronto. Atualizei seu apoio. Você também pode ajustar em Acessibilidade.');
 }
+function eduLetterMark(letter,modifier){
+ if(!/^[\p{L}]$/u.test(letter))return null;
+ const n=String(modifier).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ if(/^maiuscul[ao]$/.test(n))return letter.toUpperCase();
+ if(/^minuscul[ao]$/.test(n))return letter.toLowerCase();
+ const key=letter.normalize('NFD')[0].toLowerCase(),marks={agudo:{a:'á',e:'é',i:'í',o:'ó',u:'ú'},circunflexo:{a:'â',e:'ê',i:'î',o:'ô',u:'û'},grave:{a:'à',e:'è',i:'ì',o:'ò',u:'ù'},crase:{a:'à'},til:{a:'ã',o:'õ',n:'ñ'},cedilha:{c:'ç'}};
+ const value=marks[n]?.[key];return value?(letter===letter.toUpperCase()?value.toUpperCase():value):null;
+}
 function eduSpelledText(text){
  const raw=String(text),key=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  if(/^(?:edu[, ]+)?(?:explique|como|o que|qual|por que)\b/i.test(raw.trim()))return raw;
  const names={be:'b',ce:'c',de:'d',efe:'f',ge:'g',aga:'h',jota:'j',ka:'k',ele:'l',eme:'m',ene:'n',pe:'p',que:'q',erre:'r',esse:'s',te:'t',ve:'v',dabliu:'w',xis:'x',ipsilon:'y',ze:'z'};
  const words=raw.match(/[\p{L}\p{N}]+|[^\p{L}\p{N}]+/gu)||[];let out='';
- const letter=t=>/^[a-z]$/i.test(t)?t.toLowerCase():names[key(t)];
+ const letter=t=>/^[a-záàâãéêíóôõúüç]$/i.test(t)?t.toLowerCase():names[key(t)];
  for(let i=0;i<words.length;){
   if(key(words[i])==='espaco'){out+=' ';i++;continue;}
   if(!letter(words[i])){out+=words[i++];continue;}
   let j=i,value='',explicit=false,count=0;
   while(j<words.length&&letter(words[j])){
    let part=letter(words[j]);j++;count++;
-   if(/^\s+$/.test(words[j]||'')&&/^(?:maiuscul[ao]|minuscul[ao])$/.test(key(words[j+1]||''))){part=key(words[j+1]).startsWith('maiuscul')?part.toUpperCase():part.toLowerCase();j+=2;explicit=true;}
+   while(/^[\s,]+$/.test(words[j]||'')){
+    let next=j+1;while(/^(?:com|acento|o)$/.test(key(words[next]||''))&&/^[\s,]+$/.test(words[next+1]||''))next+=2;
+    const marked=eduLetterMark(part,words[next]||'');if(!marked)break;part=marked;j=next+1;explicit=true;
+   }
    value+=part;
    if(/^\s+$/.test(words[j]||'')&&letter(words[j+1]||'')){j++;continue;}break;
   }
@@ -81,21 +92,28 @@ function eduApplyFieldEdit(text,input){
  if(edit.field==='senha'&&input.type!=='password')return false;
  if(/e-?mail/.test(edit.field)&&input.type!=='email'&&input.name!=='email')return false;
  if(input.type==='password'&&!edit.clear){notify('Preencha a senha diretamente no campo seguro.');return true;}
- input.value=edit.clear?'':input.type==='email'||input.name==='email'?eduEmailDictation(edit.value):eduSpelledText(edit.value);
+ const value=edit.clear?'':input.type==='time'?eduSpokenTime(edit.value,true):input.type==='email'||input.name==='email'?eduEmailDictation(edit.value):eduTextDictation(edit.value,'',false,input);
+ if(!edit.clear&&input.type==='time'&&!value){notify('Horário inválido. Diga, por exemplo, meio-dia e cinquenta.');return true;}
+ input.value=value;
  input.dispatchEvent(new Event('input',{bubbles:true}));
  if(typeof data!=='undefined'&&!data&&typeof stash==='function')stash();
  notify(edit.clear?'Campo limpo. Informe o valor correto e depois envie.':'Campo corrigido. Revise antes de enviar.');return true;
 }
 let eduLastEditField=null;
 function eduHandleFieldEdit(text,target){
- const edit=eduFieldEditIntent(text);if(!edit)return false;
+ const edit=eduFieldEditIntent(text),mark=/^(?:com\s+)?(?:acento\s+)?(agudo|circunflexo|grave|crase|til|cedilha|maiúscul[ao]|minúscul[ao]|maiuscul[ao]|minuscul[ao])[.!?]*$/i.exec(String(text).trim());if(!edit&&!mark)return false;
  const root=document.querySelector('dialog[open] form')||document.querySelector('#auth-form');
  let field=document.getElementById(target);
  if(root&&(target==='entry-chat'||target==='workspace-chat')){
-  const selector=edit.field==='senha'?'input[type=password]':/e-?mail/.test(edit.field)?'input[type=email],input[name=email]':edit.field==='nome'?'input[name=name],input[name=title]':null;
+  const selector=edit?.field==='senha'?'input[type=password]':/e-?mail/.test(edit?.field||'')?'input[type=email],input[name=email]':edit?.field==='nome'?'input[name=name],input[name=title]':null;
   field=selector?root.querySelector(selector):eduLastEditField?.isConnected&&root.contains?.(eduLastEditField)?eduLastEditField:root.querySelector('input:not([type=hidden]):not([type=password]),textarea')||root.querySelector('input[type=password]');
  }
- return eduApplyFieldEdit(text,field);
+ if(edit)return eduApplyFieldEdit(text,field);
+ if(!field||field.type==='password'||field.disabled||field.readOnly)return false;
+ const value=String(field.value||''),last=value.slice(-1),letter=eduLetterMark(last,mark[1]);
+ if(!letter)return false;
+ field.value=value.slice(0,-1)+letter;field.dispatchEvent(new Event('input',{bubbles:true}));
+ if(typeof data!=='undefined'&&!data&&typeof stash==='function')stash();notify('Última letra ajustada. Revise antes de enviar.');return true;
 }
 document.addEventListener('focusin',event=>{
  const field=event.target;if(!field?.matches?.('input[type=text],input[type=email],input[type=password],input:not([type]),textarea')||['entry-chat','workspace-chat'].includes(field.id)||field.readOnly||field.disabled)return;
@@ -104,9 +122,35 @@ document.addEventListener('focusin',event=>{
  let tools=form.querySelector('[data-field-edit-tools]');if(!tools){tools=document.createElement('div');tools.dataset.fieldEditTools='';tools.className='row';for(const label of ['Corrigir','Apagar']){const b=document.createElement('button');b.type='button';b.className='btn small ghost';b.textContent=label;b.addEventListener('click',()=>{const current=eduLastEditField;if(!current?.isConnected||!form.contains(current))return;eduApplyFieldEdit('apagar',current);current.focus();});tools.append(b);}form.append(tools);}
  tools.setAttribute('aria-label','Correção do campo selecionado');
 });
-function eduTextDictation(text,previous='',spoken=false){
+function eduSpokenTime(text,bare=false){
+ let n=String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/[.!?,]+$/,'');
+ if(/^(?:edu[, ]+)?(?:como|explique|o que|por que)\b/.test(n))return '';
+ n=n.replace(/\bmeio[ -]?dia\b/g,'12 horas').replace(/\bmeia[ -]?noite\b/g,'0 horas');
+ const units={zero:0,um:1,uma:1,dois:2,duas:2,tres:3,quatro:4,cinco:5,seis:6,sete:7,oito:8,nove:9,dez:10,onze:11,doze:12,treze:13,catorze:14,quatorze:14,quinze:15,dezesseis:16,dezasseis:16,dezessete:17,dezassete:17,dezoito:18,dezenove:19,dezanove:19};
+ const tens={vinte:20,trinta:30,quarenta:40,cinquenta:50,sessenta:60};
+ const unit='(?:zero|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove)';
+ const number='(?:\\d{1,3}|(?:vinte|trinta|quarenta|cinquenta|sessenta)(?:\\s+e\\s+'+unit+')?|'+Object.keys(units).sort((a,b)=>b.length-a.length).join('|')+')';
+ const minute='(?:um quarto|meia|'+number+')';
+ const read=value=>{value=value.trim();if(/^\d+$/.test(value))return Number(value);if(value==='meia')return 30;if(value==='um quarto')return 15;if(Object.hasOwn(units,value))return units[value];const parts=value.split(/\s+e\s+/);return Object.hasOwn(tens,parts[0])?tens[parts[0]]+(parts.length===1?0:units[parts[1]]??NaN):NaN;};
+ const end='(?![\\p{L}\\p{N}:])';
+ let match=new RegExp('(?<![\\p{L}\\p{N}:])('+number+')\\s*(?::|dois\\s+pontos)\\s*('+number+')'+end,'u').exec(n);
+ if(!match)match=new RegExp('\\b('+number+')\\s*(?:h|horas?)(?:\\s*(?:e\\s+)?('+minute+')(?:\\s+minutos?)?)?'+end,'u').exec(n);
+ if(!match)match=new RegExp('\\b('+number+')\\s+e\\s+('+minute+')(?:\\s+minutos?)?'+end,'u').exec(n);
+ if(!match)match=new RegExp('\\b(?:as|para|pra|horario(?: de)?)\\s+('+number+')(?:\\s+horas?)?'+end,'u').exec(n);
+ if(!match&&bare)match=new RegExp('^('+number+')(?:\\s+(?:da|de)\\s+(?:manha|tarde|noite|madrugada))?$','u').exec(n);
+ if(!match)return '';
+ let hour=read(match[1]),mins=match[2]?read(match[2]):0;
+ if(hour<0||hour>23||mins<0||mins>59||!Number.isFinite(hour)||!Number.isFinite(mins))return '';
+ const period=/\b(?:da|de)\s+(tarde|noite|manha|madrugada)\b/.exec(n.slice(match.index));
+ if(period&&hour<=12){if(/tarde|noite/.test(period[1])&&hour<12)hour+=12;else if(/manha|madrugada|noite/.test(period[1])&&hour===12)hour=0;}
+ return String(hour).padStart(2,'0')+':'+String(mins).padStart(2,'0');
+}
+
+function eduTextDictation(text,previous='',spoken=false,input=null){
+ const timeField=input?.type==='time'||input?.name==='time'||input?.id==='workspace-chat'&&typeof eduTaskDraft!=='undefined'&&eduTaskDraft?.kind==='schedule'&&typeof eduTaskStage==='function'&&eduTaskStage()==='time';
+ if(timeField){const time=eduSpokenTime(text,true);if(time)return time;}
  const value=eduSpelledText(text);
- const fragment=/^(?:[a-z]|b[eé]|c[eê]|d[eê]|efe|g[eê]|ag[aá]|jota|k[aá]|ele|eme|ene|p[eê]|qu[eê]|erre|esse|t[eê]|v[eê]|d[aá]bliu|xis|[ií]psilon|z[eê])(?:\s+(?:mai[uú]scul[ao]|min[uú]scul[ao]))?[.!?]*$/i.test(String(text).trim());
+ const fragment=/^(?:[a-záàâãéêíóôõúç]|b[eé]|c[eê]|d[eê]|efe|g[eê]|ag[aá]|jota|k[aá]|ele|eme|ene|p[eê]|qu[eê]|erre|esse|t[eê]|v[eê]|d[aá]bliu|xis|[ií]psilon|z[eê])(?:\s+(?:com\s+)?(?:acento\s+)?(?:mai[uú]scul[ao]|min[uú]scul[ao]|agudo|circunflexo|grave|crase|til|cedilha))*[.!?]*$/i.test(String(text).trim());
  return spoken&&fragment?previous+value:value;
 }
 function eduEmailDictation(text,previous='',spoken=false){
@@ -165,8 +209,9 @@ function receiveEduSpeech(text,target){
  if(!input||input.type==='password')return false;
  const send=/^(?:enviar|envie|pode enviar)[.!?]*$/i.test(text.trim()),suffix=/[,\s]+(?:e )?(?:enviar|envie)[.!?]*$/i;
  if(send){if(input.value.trim())input.form?.requestSubmit();return true;}
- if(suffix.test(text)){const content=text.replace(suffix,'').trim();input.value=input.type==='email'?eduEmailDictation(content):eduSpelledText(content);input.dispatchEvent(new Event('input',{bubbles:true}));input.form?.requestSubmit();return true;}
+ if(suffix.test(text)){const content=text.replace(suffix,'').trim();input.value=input.type==='email'?eduEmailDictation(content):eduTextDictation(content,'',true,input);input.dispatchEvent(new Event('input',{bubbles:true}));input.form?.requestSubmit();return true;}
  return false;
 }
 function eduAccessibilityHelp(text){const n=text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(!/^(?:edu[, ]+)?(?:como|o que|para que|qual)\b/.test(n))return null;if(/contraste/.test(n))return 'O alto contraste aumenta a diferença entre o texto e o fundo. Para ativar aqui, escreva ou diga: “Edu, ativa o contraste”. Também está disponível em Acessibilidade. Como você fez uma pergunta, não alterei sua preferência.';if(/fonte|letra|tamanho do texto/.test(n))return 'Para ajustar o texto aqui, diga ou escreva “Edu, aumenta a letra” ou “aumentar a fonte em 20%”. Você também pode escolher o tamanho em Acessibilidade. Esta explicação não muda sua preferência.';return null;}
 document.addEventListener('submit',event=>{if(!['entry-chat-form','workspace-chat-form'].includes(event.target.getAttribute('id')))return;const text=String(new FormData(event.target).get('message')||'');if(eduHandleFieldEdit(text,event.target.getAttribute('id')==='entry-chat-form'?'entry-chat':'workspace-chat')){event.preventDefault();event.stopImmediatePropagation();return;}if(data&&typeof handleEduLiveAccess==='function'&&handleEduLiveAccess(text)){event.preventDefault();event.stopImmediatePropagation();return;}const control=eduControlIntent(text),help=eduAccessibilityHelp(text),navigation=eduNavigationIntent(text);if(control||help||navigation||typeof handleEduWorkspaceMessage==='function'&&data&&handleEduWorkspaceMessage(text)||event.target.getAttribute('id')==='entry-chat-form'&&eduGuidedValue(text)){event.preventDefault();event.stopImmediatePropagation();if(navigation)runEduNavigation();else if(help)eduControlMessage(help);else if(control)runEduControl(control).catch(error=>notify(error.message));}},true);
+

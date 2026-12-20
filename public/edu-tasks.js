@@ -52,9 +52,9 @@ function handleEduTaskMessage(message){const t=eduTaskDraft;if(!t)return false;i
  if((['review','file'].includes(stage)&&/^(?:como|por que|o que|explique)\b/.test(eduCommandText(text)))||/^(?:como (?:salvar|confirmar|enviar|anexar|agendar)|o que falta)\b/.test(eduCommandText(text))){renderEduTask();return true;}
  if(stage==='class'){const matches=eduMatchClass(text),n=Number(text);const group=/^\d+$/.test(text)?data.classes[n-1]:matches.length===1?matches[0]:null;if(!group){notify('Escolha uma das turmas listadas; não salvei nada.');return true;}t.classId=group.id;if(t.kind==='message'){const people=eduPeopleForClass(t.classId),matched=eduFindPeople(t.requestText,people);t.recipient=matched.length===1?matched[0].id:people.length===1&&!eduMessageNamesRecipient(t.requestText)?people[0].id:'';}if(t.lessonRequested){const options=eduMatchLesson(t.requestText).filter(l=>l.class_id===group.id);if(options.length===1){t.lessonId=options[0].id;t.lessonResolved=true;if(!t.title)t.title=options[0].title;}}}
  else if(stage==='lesson'){if(/^(?:toda a turma|toda turma|sem aula)$/i.test(text)){t.lessonId='';t.lessonResolved=true;}else{const options=data.lessons.filter(l=>l.class_id===t.classId),matches=options.filter(l=>eduNamedMatch(text,l.title,'aula')),chosen=/^\d+$/.test(text)?options[Number(text)-1]:matches.length===1?matches[0]:null;if(!chosen){notify('Escolha uma aula listada ou diga toda a turma.');return true;}t.lessonId=chosen.id;t.lessonResolved=true;if(!t.title)t.title=chosen.title;}}
- else if(stage==='title'){if(!text||text.length>150){notify('Use um título entre 1 e 150 caracteres.');return true;}t.title=text;}
+ else if(stage==='title'){if(!text||text.length>150){notify('Use um título entre 1 e 150 caracteres.');return true;}t.title=typeof eduSpelledText==='function'?eduSpelledText(text):text;}
  else if(stage==='date'){const day=eduParseDay(text);if(!day){notify('Informe uma data válida, por exemplo 18/12/2026.');return true;}t.date=day;const time=eduParseTime(text);if(time)t.time=time;}
- else if(stage==='time'){const time=eduParseTime(text);if(!time){notify('Informe um horário válido, por exemplo 19:30.');return true;}t.time=time;}
+ else if(stage==='time'){const time=typeof eduSpokenTime==='function'?eduSpokenTime(text,true):eduParseTime(text);if(!time){notify('Informe um horário válido, por exemplo 19:30.');return true;}t.time=time;}
  else if(stage==='content'){if(!text||text.length>100000){notify('O texto deve ter entre 1 e 100.000 caracteres.');return true;}t.content=text;}
  else if(stage==='review'&&t.kind==='schedule'&&/dura[cç][aã]o/i.test(text)){const m=/\d+/.exec(text);if(!m||+m[0]<15||+m[0]>480){notify('Use duração de 15 a 480 minutos.');return true;}t.duration=+m[0];}
  else{notify('Use salvar, corrigir dados ou cancelar. Para arquivos, use o botão de anexar.');return true;}
@@ -111,3 +111,4 @@ document.addEventListener('change',async event=>{if(event.target.id!=='edu-task-
 });
 
 document.addEventListener('input',event=>{if(event.target.id==='edu-schedule-description'&&eduTaskDraft?.kind==='schedule')eduTaskDraft.description=event.target.value;if(event.target.id==='edu-pdf-supplement'&&eduTaskDraft?.kind==='pdf')eduTaskDraft.supplement=event.target.value;});
+
