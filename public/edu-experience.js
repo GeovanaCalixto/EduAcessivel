@@ -51,6 +51,64 @@ async function runEduControl(control){
  if(data)accept(await api('preferences',{preferences:next}));else{prefs=next;applyPrefs();}
  eduControlMessage(control.message||'Pronto. Atualizei seu apoio. Você também pode ajustar em Acessibilidade.');
 }
+function eduSpelledText(text){
+ const raw=String(text),key=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ if(/^(?:edu[, ]+)?(?:explique|como|o que|qual|por que)\b/i.test(raw.trim()))return raw;
+ const names={be:'b',ce:'c',de:'d',efe:'f',ge:'g',aga:'h',jota:'j',ka:'k',ele:'l',eme:'m',ene:'n',pe:'p',que:'q',erre:'r',esse:'s',te:'t',ve:'v',dabliu:'w',xis:'x',ipsilon:'y',ze:'z'};
+ const words=raw.match(/[\p{L}\p{N}]+|[^\p{L}\p{N}]+/gu)||[];let out='';
+ const letter=t=>/^[a-z]$/i.test(t)?t.toLowerCase():names[key(t)];
+ for(let i=0;i<words.length;){
+  if(key(words[i])==='espaco'){out+=' ';i++;continue;}
+  if(!letter(words[i])){out+=words[i++];continue;}
+  let j=i,value='',explicit=false,count=0;
+  while(j<words.length&&letter(words[j])){
+   let part=letter(words[j]);j++;count++;
+   if(/^\s+$/.test(words[j]||'')&&/^(?:maiuscul[ao]|minuscul[ao])$/.test(key(words[j+1]||''))){part=key(words[j+1]).startsWith('maiuscul')?part.toUpperCase():part.toLowerCase();j+=2;explicit=true;}
+   value+=part;
+   if(/^\s+$/.test(words[j]||'')&&letter(words[j+1]||'')){j++;continue;}break;
+  }
+  out+=explicit||count>=3?value:words.slice(i,j).join('');i=j;
+ }
+ return out===raw?raw:out.replace(/\.(?=\s|$)/g,' ').replace(/\s+/g,' ').trim();
+}
+function eduFieldEditIntent(text){
+ const raw=String(text).trim().replace(/^(?:edu[, ]+|por favor[, ]+)+/i,'').replace(/^(?:(?:eu )?quero|pode|poderia)\s+/i,'').replace(/[, ]*por favor[.!?]*$/i,'').replace(/[.!?]+$/,'').replace(/^(apagar|apague|limpar|limpe) tudo$/i,'$1');
+ const m=/^(corrigir|corrija|apagar|apague|limpar|limpe|substituir|substitua)(?:\s+(?:(?:o|a|meu|minha)\s+)?(campo|e-?mail|nome|senha|texto|resposta|título|titulo))?(?:\s+(?:por|para)\s+([\s\S]+))?$/i.exec(raw);
+ return m?{clear:!m[3],value:m[3]||'',field:(m[2]||'').toLowerCase()}:null;
+}
+function eduApplyFieldEdit(text,input){
+ const edit=eduFieldEditIntent(text);if(!edit||!input||input.disabled||input.readOnly)return false;
+ if(edit.field==='senha'&&input.type!=='password')return false;
+ if(/e-?mail/.test(edit.field)&&input.type!=='email'&&input.name!=='email')return false;
+ if(input.type==='password'&&!edit.clear){notify('Preencha a senha diretamente no campo seguro.');return true;}
+ input.value=edit.clear?'':input.type==='email'||input.name==='email'?eduEmailDictation(edit.value):eduSpelledText(edit.value);
+ input.dispatchEvent(new Event('input',{bubbles:true}));
+ if(typeof data!=='undefined'&&!data&&typeof stash==='function')stash();
+ notify(edit.clear?'Campo limpo. Informe o valor correto e depois envie.':'Campo corrigido. Revise antes de enviar.');return true;
+}
+let eduLastEditField=null;
+function eduHandleFieldEdit(text,target){
+ const edit=eduFieldEditIntent(text);if(!edit)return false;
+ const root=document.querySelector('dialog[open] form')||document.querySelector('#auth-form');
+ let field=document.getElementById(target);
+ if(root&&(target==='entry-chat'||target==='workspace-chat')){
+  const selector=edit.field==='senha'?'input[type=password]':/e-?mail/.test(edit.field)?'input[type=email],input[name=email]':edit.field==='nome'?'input[name=name],input[name=title]':null;
+  field=selector?root.querySelector(selector):eduLastEditField?.isConnected&&root.contains?.(eduLastEditField)?eduLastEditField:root.querySelector('input:not([type=hidden]):not([type=password]),textarea')||root.querySelector('input[type=password]');
+ }
+ return eduApplyFieldEdit(text,field);
+}
+document.addEventListener('focusin',event=>{
+ const field=event.target;if(!field?.matches?.('input[type=text],input[type=email],input[type=password],input:not([type]),textarea')||['entry-chat','workspace-chat'].includes(field.id)||field.readOnly||field.disabled)return;
+ eduLastEditField=field;
+ const form=field.closest('form');if(!form)return;
+ let tools=form.querySelector('[data-field-edit-tools]');if(!tools){tools=document.createElement('div');tools.dataset.fieldEditTools='';tools.className='row';for(const label of ['Corrigir','Apagar']){const b=document.createElement('button');b.type='button';b.className='btn small ghost';b.textContent=label;b.addEventListener('click',()=>{const current=eduLastEditField;if(!current?.isConnected||!form.contains(current))return;eduApplyFieldEdit('apagar',current);current.focus();});tools.append(b);}form.append(tools);}
+ tools.setAttribute('aria-label','Correção do campo selecionado');
+});
+function eduTextDictation(text,previous='',spoken=false){
+ const value=eduSpelledText(text);
+ const fragment=/^(?:[a-z]|b[eé]|c[eê]|d[eê]|efe|g[eê]|ag[aá]|jota|k[aá]|ele|eme|ene|p[eê]|qu[eê]|erre|esse|t[eê]|v[eê]|d[aá]bliu|xis|[ií]psilon|z[eê])(?:\s+(?:mai[uú]scul[ao]|min[uú]scul[ao]))?[.!?]*$/i.test(String(text).trim());
+ return spoken&&fragment?previous+value:value;
+}
 function eduEmailDictation(text,previous='',spoken=false){
  const raw=String(text).trim();if(/^[^\s@]+@[^\s@]+$/.test(raw))return raw;
  const key=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -65,11 +123,12 @@ function eduEmailDictation(text,previous='',spoken=false){
   const modifier=key(tokens[i+1]||'');if(/^(?:maiuscul[ao]|minuscul[ao])$/.test(modifier)&&/^[a-z]$/i.test(part)){part=modifier.startsWith('maiuscul')?part.toUpperCase():part.toLowerCase();i++;}
   value+=part;
  }
- const append=spoken&&!explicit&&previous&&(spelled||!value.includes('@')&&previous.includes('@'));
+ const fullAddress=value.includes('@')&&value!=='@';
+ const append=spoken&&!explicit&&previous&&!fullAddress&&(spelled||!value.includes('@')&&previous.includes('@'));
  return (append?previous:'')+value;
 }
-function eduGuidedValue(text,spoken=false){if(data||welcomeStage!=='access'||!guided)return false;const form=document.querySelector('#auth-form');if(!form)return false;const send=/^(?:enviar|envie|continuar|continue|confirmar|confirme|pode enviar)[.!?]*$/i.test(text.trim()),suffix=/[,\s]+(?:e )?(?:enviar|envie|continuar|continue|confirmar|confirme)[.!?]*$/i;let value=text.trim().replace(suffix,'').trim();const submit=send||suffix.test(text.trim());const input=form.querySelector('input:not([type=password]),select');if(!input){eduControlMessage('A senha fica no campo seguro. Preencha-a e use o botão para concluir; ela não é recebida por voz.');return true;}
- if(!send){if(input.name==='name')value=value.replace(/^(?:meu nome [ée]|me chamo|pode me chamar de)\s+/i,'');if(input.name==='email')value=eduEmailDictation(value,input.value,spoken);if(input.name==='role'){if(/professor/i.test(value))value='teacher';else if(/alun|estudante/i.test(value))value='student';else{notify('Diga estudante ou professor e depois enviar.');return true;}}input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));stash();}
+function eduGuidedValue(text,spoken=false){if(data||welcomeStage!=='access'||!guided)return false;const form=document.querySelector('#auth-form');if(!form)return false;const candidate=form.querySelector('input:not([type=password]),select')||form.querySelector('input[type=password]');if(eduApplyFieldEdit(text,candidate))return true;const send=/^(?:enviar|envie|continuar|continue|confirmar|confirme|pode enviar)[.!?]*$/i.test(text.trim()),suffix=/[,\s]+(?:e )?(?:enviar|envie|continuar|continue|confirmar|confirme)[.!?]*$/i;let value=text.trim().replace(suffix,'').trim();const submit=send||suffix.test(text.trim());const input=form.querySelector('input:not([type=password]),select');if(!input){eduControlMessage('A senha fica no campo seguro. Preencha-a e use o botão para concluir; ela não é recebida por voz.');return true;}
+ if(!send){if(input.name==='name')value=value.replace(/^(?:meu nome [ée]|me chamo|pode me chamar de)\s+/i,'');if(input.name==='name')value=eduTextDictation(value,input.value,spoken);if(input.name==='email')value=eduEmailDictation(value,input.value,spoken);if(input.name==='role'){if(/professor/i.test(value))value='teacher';else if(/alun|estudante/i.test(value))value='student';else{notify('Diga estudante ou professor e depois enviar.');return true;}}input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));stash();}
  if(submit){if(form.reportValidity()){form.requestSubmit();const next=document.querySelector('#auth-form');if(next?.querySelector('input[type=password]')&&!next.querySelector('input:not([type=password]),select')){endDictation();notify('Preencha a senha no campo seguro. O microfone foi encerrado.');}}}else notify(input.name==='name'?`Nome preenchido: ${value}. Diga ou escreva enviar para continuar.`:'Resposta preenchida. Revise e diga ou escreva enviar.');return true;
 }
 function eduNavigationIntent(text){
@@ -86,6 +145,7 @@ function runEduNavigation(){
  const live=document.querySelector('#announcer');if(live)live.textContent='Você voltou à conversa com o Edu.';
 }
 function receiveEduSpeech(text,target){
+ if(eduHandleFieldEdit(text,target))return true;
  if(target==='help-body'&&typeof receiveEduHelpSpeech==='function')return receiveEduHelpSpeech(text);
  if(target==='help-response-body'&&typeof receiveEduTeacherReplySpeech==='function')return receiveEduTeacherReplySpeech(text);
  if(target==='workspace-chat'&&typeof handleEduLiveAccess==='function'&&handleEduLiveAccess(text,{speech:true}))return true;
@@ -105,8 +165,8 @@ function receiveEduSpeech(text,target){
  if(!input||input.type==='password')return false;
  const send=/^(?:enviar|envie|pode enviar)[.!?]*$/i.test(text.trim()),suffix=/[,\s]+(?:e )?(?:enviar|envie)[.!?]*$/i;
  if(send){if(input.value.trim())input.form?.requestSubmit();return true;}
- if(suffix.test(text)){input.value=text.replace(suffix,'').trim();input.dispatchEvent(new Event('input',{bubbles:true}));input.form?.requestSubmit();return true;}
+ if(suffix.test(text)){const content=text.replace(suffix,'').trim();input.value=input.type==='email'?eduEmailDictation(content):eduSpelledText(content);input.dispatchEvent(new Event('input',{bubbles:true}));input.form?.requestSubmit();return true;}
  return false;
 }
 function eduAccessibilityHelp(text){const n=text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');if(!/^(?:edu[, ]+)?(?:como|o que|para que|qual)\b/.test(n))return null;if(/contraste/.test(n))return 'O alto contraste aumenta a diferença entre o texto e o fundo. Para ativar aqui, escreva ou diga: “Edu, ativa o contraste”. Também está disponível em Acessibilidade. Como você fez uma pergunta, não alterei sua preferência.';if(/fonte|letra|tamanho do texto/.test(n))return 'Para ajustar o texto aqui, diga ou escreva “Edu, aumenta a letra” ou “aumentar a fonte em 20%”. Você também pode escolher o tamanho em Acessibilidade. Esta explicação não muda sua preferência.';return null;}
-document.addEventListener('submit',event=>{if(!['entry-chat-form','workspace-chat-form'].includes(event.target.getAttribute('id')))return;const text=String(new FormData(event.target).get('message')||'');if(data&&typeof handleEduLiveAccess==='function'&&handleEduLiveAccess(text)){event.preventDefault();event.stopImmediatePropagation();return;}const control=eduControlIntent(text),help=eduAccessibilityHelp(text),navigation=eduNavigationIntent(text);if(control||help||navigation||typeof handleEduWorkspaceMessage==='function'&&data&&handleEduWorkspaceMessage(text)||event.target.getAttribute('id')==='entry-chat-form'&&eduGuidedValue(text)){event.preventDefault();event.stopImmediatePropagation();if(navigation)runEduNavigation();else if(help)eduControlMessage(help);else if(control)runEduControl(control).catch(error=>notify(error.message));}},true);
+document.addEventListener('submit',event=>{if(!['entry-chat-form','workspace-chat-form'].includes(event.target.getAttribute('id')))return;const text=String(new FormData(event.target).get('message')||'');if(eduHandleFieldEdit(text,event.target.getAttribute('id')==='entry-chat-form'?'entry-chat':'workspace-chat')){event.preventDefault();event.stopImmediatePropagation();return;}if(data&&typeof handleEduLiveAccess==='function'&&handleEduLiveAccess(text)){event.preventDefault();event.stopImmediatePropagation();return;}const control=eduControlIntent(text),help=eduAccessibilityHelp(text),navigation=eduNavigationIntent(text);if(control||help||navigation||typeof handleEduWorkspaceMessage==='function'&&data&&handleEduWorkspaceMessage(text)||event.target.getAttribute('id')==='entry-chat-form'&&eduGuidedValue(text)){event.preventDefault();event.stopImmediatePropagation();if(navigation)runEduNavigation();else if(help)eduControlMessage(help);else if(control)runEduControl(control).catch(error=>notify(error.message));}},true);

@@ -17,7 +17,7 @@ function reviseClassDraft(){classDraft.title='';classDraft.subject='';workspaceM
 async function commitClass(){if(!classDraft||classDraft.saving||!classDraft.title||!classDraft.subject)return;classDraft.saving=true;render();try{const uid=data.user.id;const draft={...classDraft};const result=await api('classes',{title:draft.title,subject:draft.subject,requestId:draft.requestId});if(data?.user.id!==uid)return;accept(result);const created=data.classes.find(c=>c.title===draft.title&&c.subject===draft.subject);classDraft=null;workspaceMessage=`Turma “${draft.title}” criada.${created?' Código de entrada: '+created.code+'.':''} Quer preparar uma aula?`;render();setEduMood('celebrate');document.querySelector('#workspace-chat')?.focus();announceEdu();}catch(error){if(classDraft)classDraft.saving=false;workspaceMessage=error.message+' Seus dados continuam aqui para tentar novamente.';render();announceEdu();}}
 function handleClassMessage(message){
  if(!classDraft)return false;if(classDraft.saving)return true;
- const text=message.trim(),ready=!!(classDraft.title&&classDraft.subject),action=classConversationAction(text,ready);
+ const text=(typeof eduSpelledText==='function'?eduSpelledText(message):message).trim(),ready=!!(classDraft.title&&classDraft.subject),action=classConversationAction(text,ready);
  if(action==='cancel'){classDraft=null;workspaceMessage='Tudo bem. O que você quer fazer agora?';render();announceEdu();return true;}
  if(action==='edit'){reviseClassDraft();return true;}
  if(action==='confirm'){if(ready)commitClass();else{workspaceMessage='Ainda precisamos completar os dados. '+classPrompt();render();announceEdu();}return true;}
